@@ -155,7 +155,7 @@ runL(3);
 const rg=ev("(()=>{const A=cwLiveAnchor(),R=A.w/2,rs=CW.P.map(p=>Math.hypot(p.x-A.x,p.y-A.y)/R);return[Math.min(...rs),Math.max(...rs),CW.al,CW.mode]})()");
 ok(rg[1]<=1.14&&rg[2]===1&&rg[3]==='live','all dots gather into the disc ('+rg.slice(0,2).map(x=>x.toFixed(2))+'), fully visible, mode stays live');
 ok(ev("(()=>{const A=cwLiveAnchor(),R=A.w/2;let c=0;for(const p of CW.P)if(Math.hypot(p.x-A.x,p.y-A.y)<R*.5)c++;return c>CW.P.length*.15})()"),'disc is filled: dots also in the middle');
-ok(ev("(()=>{const A=cwLiveAnchor();return A.x===180&&A.y===270&&A.w===A.h&&A.w<=230&&A.w>=60})()"),'ring sits in the middle of the chat area');
+ok(ev("(()=>{const A=cwLiveAnchor();return A.x===180&&A.y===300&&A.w===A.h&&A.w<=250&&A.w>=60&&A.w*1.28/2<=300})()"),'disc sits in the middle of the live area and its beat (+28%) still fits');
 const beat=st=>ev("(()=>{CW.live='"+st+"';let mn=1e9,mx=0;for(let i=0;i<150;i++){const A=cwLiveAnchor();cwAdvance(.033,A);const r=CW.P.reduce((s,p)=>s+Math.hypot(p.x-A.x,p.y-A.y),0)/CW.P.length;if(i>40){mn=Math.min(mn,r);mx=Math.max(mx,r)}}return mx/mn})()");
 const bt=beat('think'),bl=beat('listen');
 ok(bt>1.10,'waiting for the AI: the ring really beats on screen (x'+bt.toFixed(3)+')');
@@ -163,12 +163,25 @@ ok(bl<1.08&&bl<bt,'listening: calmer than the beat (x'+bl.toFixed(3)+')');
 ev("CW.live='listen';CW.rm=true;CW.al=0;cwAdvance(.033,cwLiveAnchor())");
 ok(ev("CW.al")===1&&ev("(()=>{const A=cwLiveAnchor(),p=CW.P[0];return Math.hypot(p.x-(A.x+(p.u-.5)*A.w),p.y-(A.y+(p.v-.5)*A.h))<1e-6})()"),'reduced motion: still ring, no movement');
 ev("CW.rm=false");
-ev("CW.live='';cwSet('fin')");
+// 1.54000.0: live ends -> the live screen closes with the disc: gone at once, no fade over the chat
+ev("CW.live='listen';CW.mode='live';CW.lv=true;CW.al=1");
+ev("cwLive('')");
+ok(ev("CW.mode")==='off'&&ev("CW.lv")===false&&ev("CW.P.length")===0&&ev("CW.al")===0,'live ends: disc is gone at once (mode off, no leftover dots)');
+ev("CW.live='listen';cwLiveEnter();cwSpawn('rand',cwLiveAnchor());CW.needSpawn=null;cwUseTpl(CW.orbTpl,'orb');CW.live='';cwSet('fin')"); // the old fin-in-place rule of cwSet still holds when lv is set
 ok(ev("CW.cur")==='orb','live ended: ring fades out in place (dots do not fly to the word)');
 runL(1.2);ok(ev("CW.mode")==='off','then it stops');
 ev("CW.lv=false;CW.cur='orb';cwSet('fin')");ok(ev("CW.cur")==='word','normal wait (not live): old behaviour, dots go back to the word');
 ev("CW.mode='off';CW.P=[];CW.cur='word';CW.lv=false;CW.live='';CW.rm=false;S.anim={on:true}");
-ok(/vlive/.test(fs.readFileSync('css/style.css','utf8'))&&/#micb\.live/.test(fs.readFileSync('css/style.css','utf8')),'css: chat dims behind the ring, mic button has a live look');
+const cssT=fs.readFileSync('css/style.css','utf8');
+ok(/#micb\.live/.test(cssT)&&/html\.vlive \.cwc\{z-index:9\}/.test(cssT)&&/#lvs\{[^}]*background:#000/.test(cssT)&&!/html\.vlive #chat\{opacity/.test(cssT),'css: AMOLED black live screen, canvas above it, chat is no longer dimmed, mic button has a live look');
+// the canvas covers the round area of the live screen, not the chat
+const q0=doc.querySelector;
+doc.querySelector=s=>s==='#lvorb'?{getBoundingClientRect:()=>({left:10,top:100,width:300,height:260})}:null;
+ev("CW.R=null;CW.live='listen'");const lva=ev("cwAnchor()");
+ok(lva===null&&ev("CW.R&&CW.R.width")===300&&ev("CW.R.top")===100,'live: the canvas rect is #lvorb (the disc is placed by cwLiveAnchor)');
+ev("CW.R=null;CW.live='';CW.lv=false");ev("cwAnchor()");
+ok(ev("CW.R")===null,'not live: #lvorb is ignored');
+doc.querySelector=q0;ev("CW.live='';CW.lv=false");
 (async()=>{
   ev("S.anim.on=false");await ev("animCmd('')");ok(/park/.test(ev("H[0].content")),'/anim while parked says it is parked');ev("H.length=0;S.anim.on=true");
   await ev("animCmd('list')");ok(ev("H.length")===1&&/soch, bas, counter, ruk, dimag, chai, net, heart, ring, star, clock, bolt, smile, tick/.test(ev("H[0].content"))&&/ghadi = clock/.test(ev("H[0].content")),'/anim list names the acts and aliases');

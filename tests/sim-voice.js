@@ -4,14 +4,15 @@ const vm=require('vm'),fs=require('fs');
 let pass=0,fail=0;const ok=(c,m)=>{if(c){pass++;console.log('PASS',m)}else{fail++;console.log('FAIL',m)}};
 const handlers={},els={};
 const add=(sel,t,f)=>{(handlers[sel+':'+t]=handlers[sel+':'+t]||[]).push(f)};
-const mk=sel=>{const o={value:'',style:{},dataset:{},options:[],hidden:false,classList:{add(){},remove(){},toggle(){}},addEventListener(t,f){add(sel,t,f)},insertAdjacentHTML(){},querySelector(){return mk('x')},closest(){return null},setAttribute(){},
+const mk=sel=>{const cls=new Set(),cl={add(c){cls.add(c)},remove(c){cls.delete(c)},toggle(c,f){const on=f===undefined?!cls.has(c):!!f;if(on)cls.add(c);else cls.delete(c);return on},contains:c=>cls.has(c)};
+  const o={value:'',style:{},dataset:{},options:[],hidden:false,classList:cl,addEventListener(t,f){add(sel,t,f)},insertAdjacentHTML(pos,h){(o.ins=o.ins||[]).push([pos,h])},querySelectorAll(){return[]},querySelector(){return mk('x')},closest(){return null},setAttribute(a,v){(o.attrs=o.attrs||{})[a]=v},
   dispatchEvent(e){(handlers[sel+':'+e.type]||[]).forEach(f=>f({type:e.type,preventDefault(){},target:o}))}};
   let h='';Object.defineProperty(o,'innerHTML',{get(){return h},set(v){h=v;if(sel==='#prov')o.options=v.split('<option').slice(1)}});return o};
 const doc={querySelector:s=>els[s]||(els[s]=mk(s)),createElement:()=>mk('c'),body:mk('body'),documentElement:{dataset:{}},hidden:false,addEventListener(){}};
 const store={};
 let script=[],n=0;
 const calls=[];
-let LISTEN={text:'aaj ka mausam batao'},ELFAIL={},PLAYWAIT=null,ELCALLS=0,ANDROID_FAIL=false;
+let PARTIAL={text:'',seq:0},LISTEN={text:'aaj ka mausam batao'},ELFAIL={},PLAYWAIT=null,ELCALLS=0,ANDROID_FAIL=false;
 const ctx={document:doc,localStorage:{getItem:k=>store[k]||null,setItem:(k,v)=>{store[k]=v}},matchMedia:()=>({matches:true,addEventListener(){}}),navigator:{},console,
   setTimeout:(f,ms)=>setTimeout(f,Math.min(ms,3)),clearTimeout,setInterval,clearInterval,URL,Image:function(){},
   Event:class{constructor(t,o){this.type=t;Object.assign(this,o||{})}},
@@ -22,6 +23,7 @@ ctx.Capacitor={nativePromise:async(pl,m,o)=>{
   calls.push({pl,m,o});
   if(pl!=='Voice')return m==='bubble'?{ok:false}:{};
   if(m==='listen'){if(LISTEN.err)throw err(LISTEN.err,LISTEN.code);return LISTEN}
+  if(m==='partial')return PARTIAL;
   if(m==='ttsFetch'){ELCALLS++;const f=ELFAIL[o.key];if(f)throw err('HTTP '+f+' x',String(f));return{path:'/cache/vc_'+ELCALLS+'.mp3'}}
   if(m==='play'){if(PLAYWAIT)await PLAYWAIT;return{done:true}}
   if(m==='speakAndroid'){if(ANDROID_FAIL)throw err('no tts','NO_TTS');return{done:true}}
@@ -290,11 +292,73 @@ const reset=()=>{calls.length=0;n=0;ELCALLS=0;ELFAIL={};PLAYWAIT=null;ANDROID_FA
   ev("S.vc={}");
   const full=fs.readFileSync('js/settings.js','utf8');
   ok(/vcSettingsHtml/.test(full)&&/vcBind\(\)/.test(full)&&/vcRead\(\)/.test(full),'settings.js shows, binds and saves the Voice section');
-  els['#vc_on']=mk('#vc_on');els['#vc_on'].value='on';
+  els['#vc_on']=mk('#vc_on');els['#vc_on'].value='on';els['#vc_pause']=mk('#vc_pause');els['#vc_pause'].value='2.6';els['#vc_beep']=mk('#vc_beep');els['#vc_beep'].value='on';
   for(const [id,v] of [['vc_say','all'],['vc_eng','android'],['vc_keys','a1a1a1a1, b2b2b2b2\nc3c3c3c3'],['vc_model',' m_x '],['vc_voice',' vv1 '],['vc_speed','9'],['vc_lang','en-IN']]){els['#'+id]=mk('#'+id);els['#'+id].value=v}
   const f=ev('vcForm()');
   ok(f.say==='all'&&f.engine==='android'&&f.keys==='a1a1a1a1, b2b2b2b2, c3c3c3c3'&&f.model==='m_x'&&f.voice==='vv1'&&f.speed===1.2&&f.lang==='en-IN','form read: trimmed, keys normalised, speed clamped to 1.2');
   els['#vc_speed'].value='0.1';ok(ev('vcForm().speed')===0.7,'speed clamped to 0.7');
+  ok(ev('vcForm().pause')===2.6&&ev('vcForm().beep')==='on','form read: pause 2.6 s, beep kept');
+  els['#vc_pause'].value='9';els['#vc_beep'].value='';ok(ev('vcForm().pause')===1.8&&ev('vcForm().beep')==='mute','unknown pause -> 1.8 s, beep default = muted');
+  ok(sh.includes('id="vc_pause"')&&sh.includes('id="vc_beep"'),'Settings > Voice has the pause and beep fields');
+
+  // ---------- live screen (1.54000.0): AMOLED screen, live transcript, card, retry ----------
+  const lvs=()=>els['#lvs'],ins=()=>(els['#lvnow']&&els['#lvnow'].ins)||[];
+  liveReset();LQ=[{text:'pehla sawal'}];script=[{msg:'Pehla jawab. Doosra vakya.'}];
+  ev('vcLiveStart()');
+  ok(lvs().classList.contains('on')&&lvs().attrs['aria-hidden']==='false','live start opens the live screen');
+  ok(await waitFor(()=>all('speakAndroid').length>=1&&all('listen').length>=2),'live round done (listen, AI, speak, listen)');
+  const l1=all('listen')[0].o;
+  ok(l1.lang==='hi-IN'&&l1.pauseMs===1800&&l1.partial===true&&l1.mute===true,'listen args: language, pause 1.8 s, partial results on, beep muted ('+JSON.stringify(l1)+')');
+  ok(ins().some(x=>/class="lvu">pehla sawal</.test(x[1])),'what he said is a line of the transcript');
+  ok(ins().some(x=>/class="lva">Pehla jawab\. Doosra vakya\.</.test(x[1])),'Chaman\'s answer is a line of the transcript (the cleaned spoken text)');
+  ok(els['#lvnow'].textContent==='Bolo...'&&els['#lvnow'].classList.contains('ph'),'next listen shows the hint "Bolo..."');
+  ev('vcLiveStop()');await sleep(20);
+  ok(!lvs().classList.contains('on')&&lvs().attrs['aria-hidden']==='true','live stop closes the live screen');
+  // settings change the listen args
+  liveReset();ev("S.vc={engine:'android',on:true,pause:2.6,beep:'on'}");LQ=[];
+  ev('vcLiveStart()');await waitFor(()=>all('listen').length>=1);
+  ok(all('listen')[0].o.pauseMs===2600&&all('listen')[0].o.mute===false,'Settings: pause 2.6 s and beep kept are passed to the native listen');
+  // partial results show up while he is still speaking
+  PARTIAL={text:'aaj ka maus',seq:1};
+  ok(await waitFor(()=>els['#lvnow'].textContent==='aaj ka maus',1500),'live transcript: partial text appears while listening');
+  PARTIAL={text:'aaj ka mausam kaisa',seq:2};
+  ok(await waitFor(()=>els['#lvnow'].textContent==='aaj ka mausam kaisa',1500)&&!els['#lvnow'].classList.contains('ph'),'live transcript follows the growing sentence');
+  ev('vcLiveStop()');await sleep(20);PARTIAL={text:'',seq:0};
+  // the status line of the screen: AI work shows the app's own status text
+  liveReset();LQ=[];ev('vcLiveStart()');await waitFor(()=>all('listen').length>=1);
+  ok(els['#lvst'].textContent==='Sun raha hu','status while listening: "Sun raha hu"');
+  ev('vcLiveStop()');await sleep(20);
+  // confirm card on the live screen (the chat is hidden behind it), buttons click the chat's own button
+  liveReset();LQ=[{text:'sms bhejo'}];
+  ev("H.push({role:'assistant',content:'SMS bhejna hai:\\nRahul: hi',confirm:{state:'pending',type:'sms',opts:[{name:'Rahul'}]}})");
+  ev('vcLiveStart()');await sleep(40);ev('vcOrb()');
+  const cardH=els['#lvcard'].innerHTML;
+  ok(els['#lvcard'].hidden===false&&/SMS bhejna hai/.test(cardH)&&/data-o="0"/.test(cardH)&&/data-o="x"/.test(cardH)&&/Cancel/.test(cardH),'pending confirm card is shown on the live screen with its buttons');
+  ok(els['#lvst'].textContent==='Tumhare confirm ka wait','status says it waits for his tap');
+  let clicked='';els['.abtn[data-m="0"][data-o="0"]']=Object.assign(mk('b'),{click(){clicked='0'}});
+  handlers['#lvcard:click'][0]({target:{closest:()=>({dataset:{m:'0',o:'0'}})}});
+  ok(clicked==='0','tapping the card button clicks the chat card button (same code path as before)');
+  ev("H[0].confirm.state='done'");ev('vcOrb()');
+  ok(els['#lvcard'].hidden===true&&els['#lvcard'].innerHTML==='','card disappears once it is answered');
+  ev('vcLiveStop()');await sleep(20);
+  // a busy recognizer is retried, it does not end live mode
+  liveReset();LQ=[{err:'Speech service busy',code:'STT_8'},{text:'theek hai'}];script=[{msg:'Haan.'}];
+  ev('vcLiveStart()');
+  ok(await waitFor(()=>all('speakAndroid').length>=1)&&ev('VC.live')===true&&!ev("H.some(x=>x.info&&/Mic:/.test(x.content))"),'STT busy: retried quietly, live goes on and the answer is spoken');
+  ev('vcLiveStop()');await sleep(20);
+  liveReset();LQ=[1,2,3,4].map(()=>({err:'Speech service busy',code:'STT_8'}));
+  ev('vcLiveStart()');
+  ok(await waitFor(()=>!ev('VC.live'))&&all('listen').length===4&&ev("H.some(x=>x.info&&/busy/.test(x.content))"),'STT busy again and again: live ends after 4 tries with one note');
+  ok(ins().some(x=>/class="lvn">Live mode band: speech service busy/.test(x[1])),'the note also shows on the live screen');
+  // an error / widget answer still shows something on the live screen
+  liveReset();ev('vcLiveStart()');await sleep(10);
+  ev("lvReply({err:1,content:'x'})");ev("lvReply({ui:{}})");ev("lvReply({content:'```js\\ncode\\n```'})");
+  ok(ins().some(x=>/Jawab nahi aaya/.test(x[1]))&&ins().some(x=>/Widget chat me/.test(x[1]))&&ins().some(x=>/code ya table/.test(x[1])),'error, widget and code-only answers each get a short line');
+  ev('vcLiveStop()');await sleep(20);
+  // no live screen when live is not on: a plain mic tap shows no transcript
+  liveReset();LQ=[{text:'sirf ek baar'}];const nIns=ins().length;script=[{msg:'Ok.'}];await ev('vcMic()');await idle();
+  ok(ins().length===nIns&&!lvs().classList.contains('on'),'a single mic tap does not open the live screen');
+  LQ=null;
 
   // ---------- wiring / files ----------
   const idx=fs.readFileSync('index.html','utf8'),pa=fs.readFileSync('../scripts/patch-android.js','utf8'),jv=fs.readFileSync('../native/VoicePlugin.java','utf8'),vj=fs.readFileSync('js/voice.js','utf8');
@@ -302,6 +366,9 @@ const reset=()=>{calls.length=0;n=0;ELCALLS=0;ELFAIL={};PLAYWAIT=null;ANDROID_FA
   ok(!/[\u{1F300}-\u{1FAFF}]/u.test(vj+idx),'no emoji in voice UI code');
   ok(pa.includes("'VoicePlugin.java'")&&pa.includes('registerPlugin(VoicePlugin.class)')&&pa.includes('android.permission.RECORD_AUDIO')&&pa.includes('android.speech.RecognitionService')&&pa.includes('android.intent.action.TTS_SERVICE'),'patch-android: copies + registers VoicePlugin, RECORD_AUDIO, service queries');
   ok(/@CapacitorPlugin\(name = "Voice"/.test(jv),'native plugin name is Voice');
+  ok(['id="lvs"','id="lvorb"','id="lvnow"','id="lvtr"','id="lvst"','id="lvcard"','id="lvx"','id="lvend"'].every(x=>idx.includes(x))&&idx.indexOf('id="lvs"')<idx.indexOf('js/viewport.js'),'index.html has the live screen markup before the scripts');
+  ok(/EXTRA_PARTIAL_RESULTS, partial\)/.test(jv)&&/SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS/.test(jv)&&/public void partial\(/.test(jv)&&/void muteBeep\(/.test(jv)&&/void restoreBeep\(/.test(jv),'native: partial results, silence length, partial() poll, beep mute + restore');
+  ok(/handleOnDestroy[\s\S]*restoreBeep\(\)/.test(jv)&&/postDelayed\(restoreRun, 25000\)/.test(jv),'native: beep is always unmuted again (finish, destroy, 25 s safety)');
   const used=[...new Set([...vj.matchAll(/NV\('(\w+)'/g)].map(x=>x[1]))];
   ok(used.length>=8&&used.every(m=>new RegExp('public void '+m+'\\(').test(jv)),'every NV(method) used in voice.js exists in VoicePlugin.java: '+used.join(','));
   ok(!/sk_[A-Za-z0-9]{10,}|xi-api-key["']?\s*:\s*["'][A-Za-z0-9]/.test(vj+jv),'no key hardcoded');

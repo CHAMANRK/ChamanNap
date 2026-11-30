@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.media.AudioAttributes;
+import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.os.Bundle;
 import android.os.Handler;
@@ -55,6 +56,18 @@ public class VoicePlugin extends Plugin {
     PluginCall ttsCall;
     int uid = 0;
 
+    // 1.54000.0: live transcript (partial results), silence length, and no start/stop beep of the recognizer.
+    volatile String lastPartial = "";
+    volatile int partialSeq = 0;
+    int mutedMask = 0;
+    static final int[] BEEP_STREAMS = { AudioManager.STREAM_NOTIFICATION, AudioManager.STREAM_SYSTEM, AudioManager.STREAM_MUSIC };
+    final Runnable restoreRun = new Runnable() {
+        @Override
+        public void run() {
+            restoreBeep();
+        }
+    };
+
     Context ctx() {
         return getContext().getApplicationContext();
     }
@@ -96,6 +109,9 @@ public class VoicePlugin extends Plugin {
             return;
         }
         final String lang = call.getString("lang", "hi-IN");
+        final int pauseMs = call.getInt("pauseMs", 0);
+        final boolean partial = call.getBoolean("partial", false);
+        final boolean mute = call.getBoolean("mute", false);
         stopSpeakInternal();
         act.runOnUiThread(new Runnable() {
             @Override
@@ -104,6 +120,9 @@ public class VoicePlugin extends Plugin {
                     killRecognizer();
                     finishListen(null, "naya listen shuru hua", "SUPERSEDED");
                     listenCall = call;
+                    lastPartial = "";
+                    partialSeq++;
+                    if (mute) muteBeep();
                     sr = SpeechRecognizer.createSpeechRecognizer(ctx());
                     sr.setRecognitionListener(new RecognitionListener() {
                         @Override public void onReadyForSpeech(Bundle b) {}
@@ -111,7 +130,14 @@ public class VoicePlugin extends Plugin {
                         @Override public void onRmsChanged(float v) {}
                         @Override public void onBufferReceived(byte[] b) {}
                         @Override public void onEndOfSpeech() {}
-                        @Override public void onPartialResults(Bundle b) {}
+                        @Override
+                        public void onPartialResults(Bundle b) {
+                            ArrayList<String> l = b == null ? null : b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                            if (l != null && !l.isEmpty() && l.get(0) != null && !l.get(0).equals(lastPartial)) {
+                                lastPartial = l.get(0);
+                                partialSeq++;
+                            }
+                        }
                         @Override public void onEvent(int i, Bundle b) {}
                         @Override
                         public void onResults(Bundle b) {
@@ -143,7 +169,12 @@ public class VoicePlugin extends Plugin {
                     i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
                     // Hinglish: Hindi + Indian English together (the Google recognizer reads this extra; others ignore it)
                     i.putExtra("android.speech.extra.ADDITIONAL_LANGUAGES", new String[] { "en-IN", "hi-IN" });
-                    i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
+                    i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, partial);
+                    if (pauseMs > 0) {
+                        // how long a pause may be before the recognizer thinks the sentence is over (the Google recognizer reads these; others ignore them)
+                        i.putExtra("android.speech.extras.SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS", pauseMs);
+                        i.putExtra("android.speech.extras.SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS", pauseMs);
+                    }
                     i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
                     i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, ctx().getPackageName());
                     sr.startListening(i);
@@ -174,6 +205,55 @@ public class VoicePlugin extends Plugin {
         if (ok != null) c.resolve(ok);
         else c.reject(err == null ? "listen fail" : err, code == null ? "ERROR" : code);
         killRecognizer();
+        // the stop beep can still come a moment after the result: unmute a little later (a new listen cancels this)
+        if (mutedMask != 0) {
+            main.removeCallbacks(restoreRun);
+            main.postDelayed(restoreRun, 350);
+        }
+    }
+
+    // live transcript: JS polls this every ~200 ms while listening
+    @PluginMethod
+    public void partial(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("text", lastPartial);
+        r.put("seq", partialSeq);
+        call.resolve(r);
+    }
+
+    // mutes the streams the recognizer beeps on. Only streams that were not muted already, and the same ones are unmuted again
+    // (finishListen, a 25 s safety timer, app destroy). A stream the phone does not let us change (Do Not Disturb) is skipped.
+    private void muteBeep() {
+        main.removeCallbacks(restoreRun);
+        try {
+            AudioManager am = (AudioManager) ctx().getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return;
+            for (int i = 0; i < BEEP_STREAMS.length; i++) {
+                if ((mutedMask & (1 << i)) != 0) continue;
+                try {
+                    if (!am.isStreamMute(BEEP_STREAMS[i])) {
+                        am.adjustStreamVolume(BEEP_STREAMS[i], AudioManager.ADJUST_MUTE, 0);
+                        mutedMask |= (1 << i);
+                    }
+                } catch (Exception e) { /* not allowed on this stream: skip it */ }
+            }
+            if (mutedMask != 0) main.postDelayed(restoreRun, 25000);
+        } catch (Exception e) { /* ignore */ }
+    }
+
+    private void restoreBeep() {
+        main.removeCallbacks(restoreRun);
+        if (mutedMask == 0) return;
+        try {
+            AudioManager am = (AudioManager) ctx().getSystemService(Context.AUDIO_SERVICE);
+            if (am != null) {
+                for (int i = 0; i < BEEP_STREAMS.length; i++) {
+                    if ((mutedMask & (1 << i)) == 0) continue;
+                    try { am.adjustStreamVolume(BEEP_STREAMS[i], AudioManager.ADJUST_UNMUTE, 0); } catch (Exception e) { /* ignore */ }
+                }
+            }
+        } catch (Exception e) { /* ignore */ }
+        mutedMask = 0;
     }
 
     private void killRecognizer() {
@@ -560,6 +640,7 @@ public class VoicePlugin extends Plugin {
             @Override
             public void run() {
                 killRecognizer();
+                restoreBeep();
                 releasePlayer(false);
                 if (tts != null) { try { tts.shutdown(); } catch (Exception e) { /* ignore */ } tts = null; }
             }

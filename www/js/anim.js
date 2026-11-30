@@ -1,3 +1,4 @@
+// 1.54000.0: the live disc is drawn on the Live screen (#lvs, AMOLED): the canvas covers #lvorb there, not the chat; when live ends the disc is gone at once (no fade over the chat).
 // 1.53000.0: Live voice mode shows one filled round disc of dots (1.53000.1: filled, was a ring) in the middle (cwLive); works even while Settings > Waiting animation is Off.
 // step27 (1.35000.0): waiting animation v1. 1.36000.0 (v2): long waits also show small acts and /anim previews them. 1.36002.0: 14 acts (clock, bolt, smiley, tick + 4 more texts, 2-line text).
 // Fine dots form the word "Chaman": in the middle of an empty chat, and in the status row (where the old dot was) while the AI works.
@@ -149,11 +150,18 @@ function cwLiveFx(st,t){
   if(st==='speak')return 1+.07*Math.sin(t*5.5)+.03*Math.sin(t*9.1);
   return 1+.02*Math.sin(t*2.2);
 }
-function cwLiveAnchor(){const s=Math.max(60,Math.min(CW.W*.58,CW.H*.5,230));return{x:CW.W/2,y:CW.H*.45,w:s,h:s}}
+function cwLiveAnchor(){const s=Math.max(60,Math.min(CW.W*.6,CW.H*.7,250));return{x:CW.W/2,y:CW.H/2,w:s,h:s}} // the beat grows it by 28%, so it stays inside the canvas
 function cwLive(st){
   st=st||'';const was=CW.live;CW.live=st;
-  try{document.documentElement.classList.toggle('vlive',!!st)}catch(e){}  // chat text dims a little behind the ring
-  if(st&&!was&&typeof setTimeout==='function')setTimeout(cwCheck,0);
+  try{document.documentElement.classList.toggle('vlive',!!st)}catch(e){}  // html.vlive lifts the canvas above the live screen
+  if(!st&&was)cwLiveEnd();
+  else if(st&&!was&&typeof setTimeout==='function')setTimeout(cwCheck,0);
+}
+// live ended: the live screen closes with the disc, so there is nothing to fade. Back to normal (parked or the waiting animation).
+function cwLiveEnd(){
+  CW.lv=false;
+  if(CW.mode==='live'){CW.mode='off';CW.P=[];CW.al=0;CW.cur='word';if(CW.cv)CW.cv.style.display='none'}
+  if(typeof setTimeout==='function')setTimeout(cwCheck,0);
 }
 async function animCmd(a){
   const q=String(a||'').trim().toLowerCase();
@@ -270,6 +278,10 @@ function cwPark(){
 function cwOk(){return CW.on&&!CW.dead&&cwUser()}
 function cwOff(){CW.dead=true;CW.lv=false;CW.mode='off';CW.P=[];if(CW.cv)CW.cv.style.display='none';try{document.documentElement.classList.remove('cw')}catch(e){}}
 function cwAnchor(){
+  if(CW.live||CW.lv){   // Live screen: the canvas covers the round area of #lvs (the disc is placed by cwLiveAnchor)
+    const h=document.querySelector('#lvorb'),r=h&&h.getBoundingClientRect&&h.getBoundingClientRect();
+    if(r&&r.width>0&&r.height>0){CW.R=r;return null}
+  }
   const chat=document.querySelector('#chat');if(!chat)return null;
   const R=chat.getBoundingClientRect();
   const pick=(sel,h0,left)=>{
@@ -346,7 +358,8 @@ function cwCheck(){
     document.documentElement.classList.add('cw');
     const busyNow=typeof busy!=='undefined'&&busy&&!!document.querySelector('#ty .cwx');
     const empty=typeof H!=='undefined'&&!H.length&&!!document.querySelector('.empty b');
-    const c=getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();if(c)CW.col=c;
+    let ce=document.documentElement;if(CW.live){const l=document.querySelector('#lvs');if(l&&l.nodeType===1)ce=l}   // the live screen has its own brighter accent
+    const c=getComputedStyle(ce).getPropertyValue('--accent').trim();if(c)CW.col=c;
     if(!CW.tpl){CW.tpl=cwSample();if(!CW.tpl){cwOff();return}}
     if(CW.live){if(CW.mode!=='live')cwLiveEnter();cwKick();return}   // live voice mode: the AI wait is shown as a beat of the ring, no roaming
     if(CW.mode==='live')cwSet('fin');                                   // live ended: the ring fades out in place

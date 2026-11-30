@@ -1,3 +1,6 @@
+// 1.54000.0 Live mode now opens its own full-screen AMOLED screen (#lvs): the dotted disc in the middle + live transcript (partial results of the recognizer),
+//   status line, and the confirm card (sms / call / risky command) so he can still tap Allow. Chat is not shown (and not blurred) behind it.
+//   Also: Settings > Voice pause length + mic beep off, a busy recognizer is retried in live mode instead of ending it.
 // 1.53000.0 Live mode: long-press the mic = a conversation loop (listen -> AI -> speak -> listen again), with the dotted ring (anim.js cwLive).
 // 1.52000.0 Voice v0.1: mic (STT) -> normal message -> AI reply -> TTS.
 //  - mic button in the composer: tap = listen (hi-IN / en-IN), the spoken text is sent like a typed message (same submit path as the Send button).
@@ -5,11 +8,11 @@
 //  - v0.1 has no streaming: the whole reply is spoken after it arrives (v0.2: streaming + sentence by sentence).
 // Native side: native/VoicePlugin.java (STT, download + play of the mp3, Android TTS). Keys are never hardcoded or logged; they come from Settings > Voice.
 const NV=(m,o)=>NPx('Voice',m,o);
-var VC={st:'idle',tok:0,send:false,speakNext:false,note:false,ptr:0,vid:'',live:false,lt:0,empty:0,waitTurn:false,sentAt:0,hidAt:0,orbT:0};
+var VC={st:'idle',tok:0,send:false,speakNext:false,note:false,ptr:0,vid:'',live:false,lt:0,empty:0,waitTurn:false,sentAt:0,hidAt:0,orbT:0,retry:0};
 // reply-short hint for a message that came from the mic (added only to the AI request, never shown in chat)
 const VC_HINT='\n\n[voice mode: tumhara jawab bola jayega. 2-4 chhote vakya me, bolne layak likho. Code, link, table ya lambi list tab hi likho jab sach me chahiye, wo bola nahi jayega.]';
 // model default is the usual multilingual one; it is NOT verified from here. Settings > Voice > "Models ki list" shows the real list of the account.
-const VC_DEF={on:true,engine:'eleven',model:'eleven_multilingual_v2',voice:'',speed:1,lang:'hi-IN',say:'mic',keys:''};
+const VC_DEF={on:true,engine:'eleven',model:'eleven_multilingual_v2',voice:'',speed:1,lang:'hi-IN',say:'mic',keys:'',pause:1.8,beep:'mute'};
 const vcCfg=()=>Object.assign({},VC_DEF,S.vc||{});
 const vcKeys=c=>String((c||vcCfg()).keys||'').split(/[\s,]+/).filter(Boolean);
 const vcWhy=e=>String(errMsg(e)).replace(/\s+/g,' ').slice(0,90);
@@ -66,10 +69,118 @@ function vcSt(st){
 function vcPending(){for(let k=H.length-1;k>=0&&k>=H.length-8;k--){const m=H[k];if(m&&m.confirm&&m.confirm.state==='pending')return true}return false}
 // tells the dotted ring what to do: speak = soft rhythm, listen = slow breathing, think (AI working / waiting for a tap) = beat
 function vcOrb(){
+  lvStat();lvCard();
   if(typeof cwLive!=='function')return;
   try{cwLive(!VC.live?'':VC.st==='speak'?'speak':VC.st==='listen'?'listen':(busy||VC.waitTurn||vcPending())?'think':'listen')}catch(e){}
 }
-function vcInfo(m){H.push({role:'assistant',content:m,by:'App',info:1});persist();render()}
+// ---------- live screen (1.54000.0) ----------
+var LV={on:false,hist:false,sig:'',poll:0,busy:false,pt:''};
+const lvq=id=>{try{return document.querySelector('#'+id)}catch(e){return null}};
+function lvScroll(){const t=lvq('lvtr');if(t)t.scrollTop=t.scrollHeight}
+// the line that is being spoken right now (partial text) or the hint "Bolo..."
+function lvNow(text,ph){
+  try{const n=lvq('lvnow');if(!n)return;n.textContent=text||'';if(n.classList&&n.classList.toggle)n.classList.toggle('ph',!!ph);lvScroll()}catch(e){}
+}
+// a finished line of the transcript: cls = lvu (him) | lva (Chaman) | lvn (app note)
+function lvEntry(cls,text){
+  try{
+    const n=lvq('lvnow');if(!n||!n.insertAdjacentHTML)return;
+    n.insertAdjacentHTML('beforebegin','<div class="'+cls+'">'+esc(text)+'</div>');
+    const t=lvq('lvtr'),es=t&&t.querySelectorAll&&t.querySelectorAll('.lvu,.lva,.lvn');
+    if(es)for(let i=0;i<es.length-12;i++)es[i].remove();
+    lvScroll();
+  }catch(e){}
+}
+function lvStat(){
+  if(!LV.on)return;
+  try{
+    const el=lvq('lvst');if(!el)return;
+    let t='';
+    if(VC.st==='speak')t='Bol raha hu';
+    else if(VC.st==='listen')t='Sun raha hu';
+    else if(busy||VC.waitTurn)t=(typeof LN!=='undefined'&&LN&&LN.on&&LN.text)?LN.text:'Soch raha hu';
+    else if(vcPending())t='Tumhare confirm ka wait';
+    if(el.textContent!==t)el.textContent=t;
+  }catch(e){}
+}
+// the newest pending confirm card of the chat, compact, with its buttons (a tap clicks the chat's own .abtn button, like the floating panel does)
+function lvCard(){
+  if(!LV.on)return;
+  try{
+    const el=lvq('lvcard');if(!el)return;
+    let idx=-1;
+    for(let k=H.length-1;k>=0&&k>=H.length-8;k--){const m=H[k];if(m&&m.confirm&&m.confirm.state==='pending'){idx=k;break}}
+    const sig=idx<0?'':idx+':'+String(H[idx].content||'').length;
+    if(sig===LV.sig)return;LV.sig=sig;
+    if(idx<0){el.hidden=true;el.innerHTML='';return}
+    const m=H[idx],c=m.confirm,lines=String(m.content||'').split('\n');
+    const title=(lines.shift()||'').replace(/:\s*$/,'').trim()||'Confirm chahiye';
+    const body=lines.filter(l=>!/^```/.test(l)).join('\n').replace(/\n{2,}/g,'\n').trim().slice(0,320);
+    const lab=c.lab||(c.type==='sms'?'Bhejo':c.type==='termux'?'Chalao':'Call karo');
+    const btns=(c.opts||[]).map((o,i)=>({l:(c.opts.length>1?lab+': '+o.name:lab).slice(0,28),o:String(i)}));
+    btns.push({l:'Cancel',o:'x'});
+    el.innerHTML='<div class="lvct">'+esc(title.slice(0,80))+'</div>'+(body?'<div class="lvcb">'+esc(body)+'</div>':'')
+      +'<div class="lvbt">'+btns.map(b=>'<button type="button" class="lvb'+(b.o==='x'?' x':'')+'" data-m="'+idx+'" data-o="'+b.o+'">'+esc(b.l)+'</button>').join('')+'</div>';
+    el.hidden=false;
+  }catch(e){}
+}
+function lvShow(){
+  try{
+    const s=lvq('lvs');if(!s)return;
+    LV.on=true;LV.sig='\u0000';LV.pt='';
+    const t=lvq('lvtr');if(t&&t.querySelectorAll)t.querySelectorAll('.lvu,.lva,.lvn').forEach(e=>e.remove()); // fresh transcript for this live session
+    lvNow('');
+    if(s.classList&&s.classList.add)s.classList.add('on');
+    if(s.setAttribute)s.setAttribute('aria-hidden','false');
+    // phone Back closes the screen (live ends) instead of leaving the app
+    if(!LV.hist&&typeof history!=='undefined'&&history.pushState){try{history.pushState({lv:1},'');LV.hist=true}catch(e){}}
+    lvStat();lvCard();
+  }catch(e){}
+}
+function lvHide(){
+  try{
+    LV.on=false;lvPollStop();
+    const s=lvq('lvs');
+    if(s){if(s.classList&&s.classList.remove)s.classList.remove('on');if(s.setAttribute)s.setAttribute('aria-hidden','true')}
+    const c=lvq('lvcard');if(c){c.hidden=true;c.innerHTML=''}
+    lvNow('');
+    if(LV.hist){LV.hist=false;try{history.back()}catch(e){}}
+  }catch(e){}
+}
+async function lvPollTick(){
+  if(LV.busy||!LV.on)return;LV.busy=true;
+  try{
+    const r=await NV('partial'),t=String((r&&r.text)||'').trim();
+    if(t&&t!==LV.pt&&VC.st==='listen'&&LV.poll){LV.pt=t;lvNow(t)}
+  }catch(e){}
+  LV.busy=false;
+}
+function lvPollStop(){if(LV.poll){clearInterval(LV.poll);LV.poll=0}}
+// a listen started: hint + start reading the partial text. text = the final text when it ended ('' = nothing heard).
+function lvListenBegin(){if(!LV.on)return;LV.pt='';lvNow('Bolo...',true);lvPollStop();LV.poll=setInterval(lvPollTick,200)}
+function lvListenEnd(text){
+  if(!LV.on)return;
+  lvPollStop();
+  if(text)lvEntry('lvu',text);
+  lvNow('');
+}
+// what the live screen shows as Chaman's answer of the turn (the spoken text is the same cleaned text)
+function lvReply(m){
+  if(!LV.on||!m)return;
+  if(m.err)lvEntry('lva',"Jawab nahi aaya. Chat me dekho.");
+  else if(m.ui)lvEntry('lva','Widget chat me dikha diya.');
+  else if(!m.info){const t=vcClean(m.content);lvEntry('lva',t||'Jawab chat me hai (code ya table).')}
+}
+if(typeof window!=='undefined'&&window.addEventListener)window.addEventListener('popstate',()=>{if(LV.hist){LV.hist=false;if(VC.live)vcLiveStop()}});
+{const e=lvq('lvcard');if(e&&e.addEventListener)e.addEventListener('click',ev=>{
+  const b=ev.target&&ev.target.closest&&ev.target.closest('.lvb');if(!b)return;
+  const bt=document.querySelector('.abtn[data-m="'+Number(b.dataset.m)+'"][data-o="'+String(b.dataset.o).replace(/[^0-9x]/g,'')+'"]');
+  if(bt&&bt.click)bt.click();
+})}
+{const e=lvq('lvx');if(e&&e.addEventListener)e.addEventListener('click',()=>vcLiveStop())}
+{const e=lvq('lvend');if(e&&e.addEventListener)e.addEventListener('click',()=>vcLiveStop())}
+
+function vcInfo(m){H.push({role:'assistant',content:m,by:'App',info:1});persist();render();lvEntry('lvn',m)}
 function vcNote(m){if(VC.note)return;VC.note=true;vcInfo(m)}
 
 // ---------- speak ----------
@@ -127,12 +238,16 @@ function vcSend(t){
 async function vcListen(){
   if(busy)return 'busy';
   VC.tok++;NV('stopSpeak').catch(()=>{});
-  vcSt('listen');
+  vcSt('listen');lvListenBegin();
   let r=null;
-  try{r=await NV('listen',{lang:vcCfg().lang})}
-  catch(e){vcSt('idle');vcInfo(e&&e.code==='PERMISSION'?errMsg(e):'Mic: '+errMsg(e));return 'err'}
+  try{const c=vcCfg();r=await NV('listen',{lang:c.lang,pauseMs:Math.round((Number(c.pause)||1.8)*1000),partial:true,mute:c.beep!=='on'})}
+  catch(e){
+    vcSt('idle');lvListenEnd('');
+    if(VC.live&&e&&e.code==='STT_8')return 'retry';   // the speech service was still busy from the last listen: try again, do not end live mode
+    vcInfo(e&&e.code==='PERMISSION'?errMsg(e):'Mic: '+errMsg(e));return 'err'}
   vcSt('idle');
   const t=String((r&&r.text)||'').trim();
+  lvListenEnd(t);
   if(!t){if(!r||r.reason!=='cancelled'){if(!VC.live)vcInfo('Kuch suna nahi. Mic dabake saaf bolo.');return 'empty'}return 'cancel'}
   if(busy)return 'busy';
   vcSend(t);return 'sent';
@@ -159,7 +274,7 @@ async function vcLiveQuiet(my){
   }
 }
 async function vcLiveRun(my){
-  VC.empty=0;
+  VC.empty=0;VC.retry=0;
   while(VC.live&&VC.lt===my){
     if(!await vcLiveQuiet(my))return;
     await vcSleep(450);   // the end of the spoken reply must not be heard as speech
@@ -167,6 +282,8 @@ async function vcLiveRun(my){
     if(busy||VC.st!=='idle'||vcPending())continue;
     const r=await vcListen();
     if(!VC.live||VC.lt!==my)return;
+    if(r==='retry'){if(++VC.retry>3){vcInfo('Live mode band: speech service busy hi rahi.');vcLiveStop();return}await vcSleep(600);continue}
+    VC.retry=0;
     if(r==='err'){vcLiveStop();return}
     if(r==='cancel'){if(typeof document!=='undefined'&&document.hidden)continue;vcLiveStop();return}
     if(r==='empty'){if(++VC.empty>=2){vcInfo('Live mode band: do baar kuch suna nahi.');vcLiveStop();return}}
@@ -178,6 +295,7 @@ function vcLiveStart(){
   VC.live=true;VC.empty=0;VC.waitTurn=false;VC.hidAt=0;
   const my=++VC.lt;
   if(VC.st==='speak')vcStop();
+  lvShow();   // the AMOLED live screen (disc + transcript) opens before the first ring frame
   vcSt(VC.st);
   if(!VC.orbT)VC.orbT=setInterval(vcOrb,250);
   vcLiveRun(my).catch(()=>{if(VC.lt===my)vcLiveStop()});
@@ -187,7 +305,8 @@ function vcLiveStop(){
   VC.live=false;VC.lt++;VC.waitTurn=false;VC.hidAt=0;
   if(VC.orbT){clearInterval(VC.orbT);VC.orbT=0}
   NV('stopListen').catch(()=>{});
-  vcStop();   // speech off, state idle, mic button back to normal, ring fades out
+  lvHide();
+  vcStop();   // speech off, state idle, mic button back to normal, ring gone
 }
 function vcLiveToggle(){VC.live?vcLiveStop():vcLiveStart()}
 function vcOnStop(){if(VC.live)vcLiveStop()}   // the Stop button of a turn (chat.js)
@@ -201,9 +320,10 @@ function vcOnSend(um){
 // called when a turn ends (chat.js, next to bubTurnEnd)
 function vcTurnEnd(){
   const c=vcCfg(),sp=VC.speakNext;VC.speakNext=false;VC.waitTurn=false;
-  if(!c.on||(c.say==='off'&&!VC.live)||!(c.say==='all'||sp))return;
   let m=null;
   for(let k=H.length-1;k>=0;k--){const x=H[k];if(x.role==='user')break;if(x.role==='assistant'&&!x.confirm&&!x.imgp){m=x;break}}
+  lvReply(m);
+  if(!c.on||(c.say==='off'&&!VC.live)||!(c.say==='all'||sp))return;
   if(!m||m.err||m.info||m.ui)return;
   vcSpeak(m.content).catch(()=>{});
 }
@@ -222,21 +342,24 @@ function vcSettingsHtml(){
    +'<button type="button" class="btn ghost" id="vc_lm">Models ki list (asli call)</button><button type="button" class="btn ghost" id="vc_lv">Voices ki list (asli call)</button><div id="vc_list"></div>'
    +'<label>Speed (0.7 se 1.2)</label><input id="vc_speed" type="number" min="0.7" max="1.2" step="0.05" value="'+esc(String(c.speed))+'">'
    +'<label>Bolne ki bhasha (mic)</label><select id="vc_lang">'+opt('hi-IN','Hindi + English (hi-IN)')+opt('en-IN','English (en-IN)')+'</select>'
-   +'<button type="button" class="btn" id="vc_test">Awaaz test karo</button><p class="hint" id="vc_msg">Mic ko lamba dabao = Live mode (sunna, jawab, bolna, phir dobara sunna). Test form ki abhi ki values se chalta hai (Save zaroori nahi). Model/voice ka naam yaad se nahi, list dabake asli account se chuno.</p>'
+   +'<label>Ruk-ke bolne par kitna wait (sunna kab khatam maane)</label><select id="vc_pause">'+opt('1.2','Chhota (1.2 sec)')+opt('1.8','Normal (1.8 sec)')+opt('2.6','Lamba (2.6 sec)')+'</select>'
+   +'<label>Mic ki beep</label><select id="vc_beep">'+opt('mute','Sunte waqt band')+opt('on','Rehne do')+'</select>'
+   +'<button type="button" class="btn" id="vc_test">Awaaz test karo</button><p class="hint" id="vc_msg">Mic ko lamba dabao = Live mode (alag AMOLED screen: gol + live transcript; sunna, jawab, bolna, phir dobara sunna). Pause/beep ka asar Google speech service par bhi nirbhar hai. Test form ki abhi ki values se chalta hai (Save zaroori nahi). Model/voice ka naam yaad se nahi, list dabake asli account se chuno.</p>'
    +'</div></details>';
 }
 function vcForm(){
   const g=id=>{const e=$('#'+id);return e?e.value:''};
   const sp=parseFloat(g('vc_speed'));
   return{on:g('vc_on')!=='off',say:g('vc_say')||'mic',engine:g('vc_eng')==='android'?'android':'eleven',keys:g('vc_keys').split(/[\s,]+/).filter(Boolean).join(', '),
-    model:g('vc_model').trim()||VC_DEF.model,voice:g('vc_voice').trim(),speed:isFinite(sp)?Math.max(0.7,Math.min(1.2,sp)):1,lang:g('vc_lang')==='en-IN'?'en-IN':'hi-IN'};
+    model:g('vc_model').trim()||VC_DEF.model,voice:g('vc_voice').trim(),speed:isFinite(sp)?Math.max(0.7,Math.min(1.2,sp)):1,lang:g('vc_lang')==='en-IN'?'en-IN':'hi-IN',
+    pause:[1.2,1.8,2.6].indexOf(parseFloat(g('vc_pause')))>=0?parseFloat(g('vc_pause')):1.8,beep:g('vc_beep')==='on'?'on':'mute'};
 }
 function vcRead(){if(!$('#vc_on'))return;S.vc=vcForm();VC.vid='';vcMicShow();if(!vcCfg().on)vcLiveStop()}
 function vcMicShow(){const b=$('#micb');if(b)b.hidden=!vcCfg().on}
 function vcBind(){
   if(!$('#vc_on'))return;
   const c=vcCfg();
-  $('#vc_on').value=c.on?'on':'off';$('#vc_say').value=c.say;$('#vc_eng').value=c.engine==='android'?'android':'eleven';$('#vc_lang').value=c.lang;
+  $('#vc_on').value=c.on?'on':'off';$('#vc_say').value=c.say;$('#vc_eng').value=c.engine==='android'?'android':'eleven';$('#vc_lang').value=c.lang;$('#vc_pause').value=String(c.pause);$('#vc_beep').value=c.beep==='on'?'on':'mute';
   const msg=t=>{$('#vc_msg').textContent=t};
   const pick=(what)=>{
     const f=vcForm(),k=vcKeys(f)[0];
