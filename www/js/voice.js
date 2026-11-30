@@ -252,7 +252,10 @@ async function vcListen(){
     if(VC.live&&e&&e.code==='STT_8')return 'retry';   // the speech service was still busy from the last listen: try again, do not end live mode
     vcInfo(e&&e.code==='PERMISSION'?errMsg(e):'Mic: '+errMsg(e));return 'err'}
   vcSt('idle');
-  const t=String((r&&r.text)||'').trim();
+  let t=String((r&&r.text)||'').trim();
+  // 1.54000.3: the recognizer often ends with NO_MATCH / an empty final result although it had already heard words (partial results).
+  // The native side still holds the last partial text of this listen: use it instead of throwing the sentence away.
+  if(!t&&r&&r.reason!=='cancelled'){try{const p=await NV('partial');t=String((p&&p.text)||'').trim()}catch(e){}}
   lvListenEnd(t);
   if(!t){if(!r||r.reason!=='cancelled'){if(!VC.live)vcInfo('Kuch suna nahi. Mic dabake saaf bolo.');return 'empty'}return 'cancel'}
   if(busy)return 'busy';

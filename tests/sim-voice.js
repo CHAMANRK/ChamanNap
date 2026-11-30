@@ -218,6 +218,12 @@ const reset=()=>{calls.length=0;n=0;ELCALLS=0;ELFAIL={};PLAYWAIT=null;ANDROID_FA
   ev('vcLiveStart()');
   ok(await waitFor(()=>all('listen').length>=3&&all('speakAndroid').length>=1)&&ev('VC.live')===true&&ev('VC.quietAt')>=0,'silence then speech: live continues and the speech is handled');
   ev('vcLiveStop()');await sleep(20);
+  // B2 (1.54000.3): recognizer says no-match but a partial text was heard: that text is sent, not thrown away
+  liveReset();PARTIAL={text:'mera sawal yeh hai',seq:3};LQ=[{text:'',reason:'no_speech'}];script=[{msg:'Samjha.'}];
+  ev('vcLiveStart()');
+  ok(await waitFor(()=>all('speakAndroid').length>=1),'no_speech + partial text: the partial is sent and answered');
+  ok(ev("H.some(x=>x.role==='user'&&x.content==='mera sawal yeh hai')"),'the partial text became the user message');
+  ev('vcLiveStop()');await sleep(20);PARTIAL={text:'',seq:0};
   // C: mic permission error stops live
   liveReset();LQ=[{err:'Mic permission nahi hai',code:'PERMISSION'}];
   ev('vcLiveStart()');
