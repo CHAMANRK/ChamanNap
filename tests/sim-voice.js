@@ -204,15 +204,19 @@ const reset=()=>{calls.length=0;n=0;ELCALLS=0;ELFAIL={};PLAYWAIT=null;ANDROID_FA
   ev('vcLiveStop()');await sleep(20);
   ok(ev('VC.live')===false&&all('stopListen').length>=1&&ev('LIVELOG[LIVELOG.length-1]')==='','stop: no longer live, mic asked to stop, ring off');
   const n0=all('listen').length;await sleep(40);ok(all('listen').length===n0,'after stop no new listen starts');
-  // B: two empty listens in a row end live mode by themselves
-  liveReset();LQ=[{text:'',reason:'no_speech'},{text:'',reason:'no_speech'}];
+  // B (1.54000.2): silence alone does not end live mode; ~2 minutes of nothing does
+  liveReset();LQ=[{text:'',reason:'no_speech'},{text:'',reason:'no_speech'},{text:'',reason:'no_speech'},{text:'',reason:'no_speech'}];
   ev('vcLiveStart()');
-  ok(await waitFor(()=>!ev('VC.live')),'two silent listens in a row stop live mode');
-  ok(all('listen').length===2&&ev("H.some(x=>x.info&&/Live mode band/.test(x.content))"),'exactly two listens, one short note in chat');
-  // one silence, then speech: counter resets, no stop
+  ok(await waitFor(()=>all('listen').length>=5)&&ev('VC.live')===true,'four silent listens in a row: live keeps running and listens again');
+  ok(!ev("H.some(x=>x.info&&/Live mode band/.test(x.content))"),'no stop note after short silence');
+  ev('VC.quietAt=Date.now()-121000');
+  if(hang){const h=hang;hang=null;h({text:'',reason:'no_speech'})}
+  ok(await waitFor(()=>!ev('VC.live')),'2 minutes of silence stop live mode');
+  ok(ev("H.some(x=>x.info&&/2 minute kuch suna nahi/.test(x.content))"),'one short note: 2 minute kuch suna nahi');
+  // silence, then speech: the clock resets, live goes on
   liveReset();LQ=[{text:'',reason:'no_speech'},{text:'ab bolta hu'}];script=[{msg:'Haan.'}];
   ev('vcLiveStart()');
-  ok(await waitFor(()=>all('listen').length>=3&&all('speakAndroid').length>=1)&&ev('VC.live')===true,'one silence does not stop live; the next speech is handled');
+  ok(await waitFor(()=>all('listen').length>=3&&all('speakAndroid').length>=1)&&ev('VC.live')===true&&ev('VC.quietAt')>=0,'silence then speech: live continues and the speech is handled');
   ev('vcLiveStop()');await sleep(20);
   // C: mic permission error stops live
   liveReset();LQ=[{err:'Mic permission nahi hai',code:'PERMISSION'}];

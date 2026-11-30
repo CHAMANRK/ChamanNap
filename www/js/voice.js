@@ -10,7 +10,7 @@
 //  - v0.1 has no streaming: the whole reply is spoken after it arrives (v0.2: streaming + sentence by sentence).
 // Native side: native/VoicePlugin.java (STT, download + play of the mp3, Android TTS). Keys are never hardcoded or logged; they come from Settings > Voice.
 const NV=(m,o)=>NPx('Voice',m,o);
-var VC={st:'idle',tok:0,send:false,speakNext:false,note:false,ptr:0,vid:'',live:false,lt:0,empty:0,waitTurn:false,sentAt:0,hidAt:0,orbT:0,retry:0};
+var VC={st:'idle',tok:0,send:false,speakNext:false,note:false,ptr:0,vid:'',live:false,lt:0,empty:0,quietAt:0,waitTurn:false,sentAt:0,hidAt:0,orbT:0,retry:0};
 // reply-short hint for a message that came from the mic (added only to the AI request, never shown in chat)
 const VC_HINT='\n\n[voice mode: tumhara jawab bola jayega. 2-4 chhote vakya me, bolne layak likho. Code, link, table ya lambi list tab hi likho jab sach me chahiye, wo bola nahi jayega.]';
 // model default is the usual multilingual one; it is NOT verified from here. Settings > Voice > "Models ki list" shows the real list of the account.
@@ -267,6 +267,7 @@ async function vcMic(){
 }
 
 // ---------- live mode (1.53000.0): listen -> AI -> speak -> listen again, until he stops it ----------
+const VC_QUIET_MS=120000;
 const vcSleep=ms=>new Promise(r=>setTimeout(r,ms));
 // waits for a quiet moment: AI finished, speech finished, no confirm card waiting for a tap, app visible. false = live was stopped meanwhile.
 async function vcLiveQuiet(my){
@@ -280,25 +281,30 @@ async function vcLiveQuiet(my){
   }
 }
 async function vcLiveRun(my){
-  VC.empty=0;VC.retry=0;
+  VC.empty=0;VC.retry=0;VC.quietAt=0;
   while(VC.live&&VC.lt===my){
     if(!await vcLiveQuiet(my))return;
     await vcSleep(450);   // the end of the spoken reply must not be heard as speech
     if(!VC.live||VC.lt!==my)return;
     if(busy||VC.st!=='idle'||vcPending())continue;
+    if(!VC.quietAt)VC.quietAt=Date.now();   // silence clock starts when the mic is free again (AI think/speak time does not count)
     const r=await vcListen();
     if(!VC.live||VC.lt!==my)return;
     if(r==='retry'){if(++VC.retry>3){vcInfo('Live mode band: speech service busy hi rahi.');vcLiveStop();return}await vcSleep(600);continue}
     VC.retry=0;
+    if(r==='sent')VC.quietAt=0;
     if(r==='err'){vcLiveStop();return}
     if(r==='cancel'){if(typeof document!=='undefined'&&document.hidden)continue;vcInfo('Live mode band: mic ne sunna khud cancel kar diya.');vcLiveStop();return}
-    if(r==='empty'){if(++VC.empty>=2){vcInfo('Live mode band: do baar kuch suna nahi.');vcLiveStop();return}}
+    if(r==='empty'){   // 1.54000.2: silence alone does not end live mode (the recognizer times out after ~5-8 s); only ~2 minutes of nothing does
+      if(Date.now()-VC.quietAt>=VC_QUIET_MS){vcInfo('Live mode band: 2 minute kuch suna nahi.');vcLiveStop();return}
+      await vcSleep(600);   // never a tight loop if the recognizer fails fast
+    }
     else if(r==='sent')VC.empty=0;
   }
 }
 function vcLiveStart(){
   if(!vcCfg().on||VC.live)return;
-  VC.live=true;VC.empty=0;VC.waitTurn=false;VC.hidAt=0;
+  VC.live=true;VC.empty=0;VC.quietAt=0;VC.waitTurn=false;VC.hidAt=0;
   const my=++VC.lt;
   if(VC.st==='speak')vcStop();
   lvShow();   // the AMOLED live screen (disc + transcript) opens before the first ring frame
