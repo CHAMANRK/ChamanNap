@@ -109,6 +109,32 @@ def run(theme):
         ok(not errs, t+': no JS errors at the end ' + str(errs[:2]))
         b.close()
 for th in ("dark", "light"): run(th)
+
+# 1.54000.1: long-press on the mic, release over the live screen. The release click must NOT end live (it did on 360px: it hit "Live band karo");
+# a real tap on that button afterwards must still end it. The native plugin is stubbed (listen never answers, partial is empty).
+CAP = "window.Capacitor={nativePromise:(pl,m)=>{if(m==='partial')return Promise.resolve({text:'',seq:0});return new Promise(()=>{})}};"
+def ghost(w, h, dx):
+    with sync_playwright() as p:
+        b = p.chromium.launch(); ctx = b.new_context(viewport={"width":w,"height":h}, device_scale_factor=2, has_touch=True, is_mobile=True); pg = ctx.new_page()
+        errs = []; pg.on("pageerror", lambda e: errs.append(str(e)[:300]))
+        pg.add_init_script(INIT % json.dumps(json.dumps(H))); pg.add_init_script(CAP)
+        pg.goto("http://localhost:8765/index.html"); pg.wait_for_timeout(800)
+        x, y = pg.evaluate("(()=>{const r=document.getElementById('micb').getBoundingClientRect();return[r.left+r.width/2,r.top+r.height/2]})()")
+        cdp = ctx.new_cdp_session(pg)
+        cdp.send("Input.dispatchTouchEvent", {"type":"touchStart","touchPoints":[{"x":x,"y":y}]}); pg.wait_for_timeout(800)
+        held = pg.evaluate("VC.live")
+        if dx: cdp.send("Input.dispatchTouchEvent", {"type":"touchMove","touchPoints":[{"x":x+dx,"y":y}]})
+        cdp.send("Input.dispatchTouchEvent", {"type":"touchEnd","touchPoints":[]}); pg.wait_for_timeout(900)
+        t = "%dx%d dx%d" % (w, h, dx)
+        ok(held is True, t+': long-press opens live')
+        ok(pg.evaluate("VC.live")==True and pg.evaluate("document.getElementById('lvs').classList.contains('on')"), t+': live is still on after the finger is lifted over the live screen')
+        r = pg.evaluate("(()=>{const r=document.getElementById('lvend').getBoundingClientRect();return[r.left+r.width/2,r.top+r.height/2]})()")
+        cdp.send("Input.dispatchTouchEvent", {"type":"touchStart","touchPoints":[{"x":r[0],"y":r[1]}]}); pg.wait_for_timeout(60)
+        cdp.send("Input.dispatchTouchEvent", {"type":"touchEnd","touchPoints":[]}); pg.wait_for_timeout(500)
+        ok(pg.evaluate("VC.live")==False and not pg.evaluate("document.getElementById('lvs').classList.contains('on')"), t+': a real tap on "Live band karo" still ends live')
+        ok(not errs, t+': no JS errors ' + str(errs[:2]))
+        b.close()
+for (w, h, dx) in [(360,740,0),(360,640,0),(390,800,0),(412,915,0),(320,640,0)]: ghost(w, h, dx)
 print("\nFAILS:", len(fails))
 for f in fails: print(" -", f)
 raise SystemExit(1 if fails else 0)

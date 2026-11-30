@@ -1,3 +1,5 @@
+// 1.54000.1 FIX: live mode closed at once after the long-press. The live screen opens while his finger is still on the mic; when he lifts it Chrome sends a click to whatever is under the finger
+//   (the screen's own 'Live band karo' button on narrow phones), which ended live. A click whose press began before the screen opened is now ignored (lvGhost). Live also says why it closed when the recognizer cancels.
 // 1.54000.0 Live mode now opens its own full-screen AMOLED screen (#lvs): the dotted disc in the middle + live transcript (partial results of the recognizer),
 //   status line, and the confirm card (sms / call / risky command) so he can still tap Allow. Chat is not shown (and not blurred) behind it.
 //   Also: Settings > Voice pause length + mic beep off, a busy recognizer is retried in live mode instead of ending it.
@@ -74,7 +76,11 @@ function vcOrb(){
   try{cwLive(!VC.live?'':VC.st==='speak'?'speak':VC.st==='listen'?'listen':(busy||VC.waitTurn||vcPending())?'think':'listen')}catch(e){}
 }
 // ---------- live screen (1.54000.0) ----------
-var LV={on:false,hist:false,sig:'',poll:0,busy:false,pt:''};
+var LV={on:false,hist:false,sig:'',poll:0,busy:false,pt:'',at:0};
+// ghost click guard: time of the last press anywhere (capture phase). A click on the live screen whose press started BEFORE the screen opened is the release of the long-press on the mic, not a tap on the screen.
+var LVG={dt:0};   // (no mousedown here: for a touch the browser sends mousedown AFTER the finger is lifted)
+if(typeof document!=='undefined'&&document.addEventListener)['pointerdown','touchstart'].forEach(t=>document.addEventListener(t,()=>{LVG.dt=Date.now()},true));
+const lvGhost=()=>!!LV.on&&LVG.dt>0&&LVG.dt<LV.at;   // the press that makes this click began before the screen opened
 const lvq=id=>{try{return document.querySelector('#'+id)}catch(e){return null}};
 function lvScroll(){const t=lvq('lvtr');if(t)t.scrollTop=t.scrollHeight}
 // the line that is being spoken right now (partial text) or the hint "Bolo..."
@@ -127,7 +133,7 @@ function lvCard(){
 function lvShow(){
   try{
     const s=lvq('lvs');if(!s)return;
-    LV.on=true;LV.sig='\u0000';LV.pt='';
+    LV.on=true;LV.at=Date.now();LV.sig='\u0000';LV.pt='';
     const t=lvq('lvtr');if(t&&t.querySelectorAll)t.querySelectorAll('.lvu,.lva,.lvn').forEach(e=>e.remove()); // fresh transcript for this live session
     lvNow('');
     if(s.classList&&s.classList.add)s.classList.add('on');
@@ -173,12 +179,12 @@ function lvReply(m){
 }
 if(typeof window!=='undefined'&&window.addEventListener)window.addEventListener('popstate',()=>{if(LV.hist){LV.hist=false;if(VC.live)vcLiveStop()}});
 {const e=lvq('lvcard');if(e&&e.addEventListener)e.addEventListener('click',ev=>{
-  const b=ev.target&&ev.target.closest&&ev.target.closest('.lvb');if(!b)return;
+  const b=ev.target&&ev.target.closest&&ev.target.closest('.lvb');if(!b||lvGhost())return;
   const bt=document.querySelector('.abtn[data-m="'+Number(b.dataset.m)+'"][data-o="'+String(b.dataset.o).replace(/[^0-9x]/g,'')+'"]');
   if(bt&&bt.click)bt.click();
 })}
-{const e=lvq('lvx');if(e&&e.addEventListener)e.addEventListener('click',()=>vcLiveStop())}
-{const e=lvq('lvend');if(e&&e.addEventListener)e.addEventListener('click',()=>vcLiveStop())}
+{const e=lvq('lvx');if(e&&e.addEventListener)e.addEventListener('click',()=>{if(!lvGhost())vcLiveStop()})}
+{const e=lvq('lvend');if(e&&e.addEventListener)e.addEventListener('click',()=>{if(!lvGhost())vcLiveStop()})}
 
 function vcInfo(m){H.push({role:'assistant',content:m,by:'App',info:1});persist();render();lvEntry('lvn',m)}
 function vcNote(m){if(VC.note)return;VC.note=true;vcInfo(m)}
@@ -285,7 +291,7 @@ async function vcLiveRun(my){
     if(r==='retry'){if(++VC.retry>3){vcInfo('Live mode band: speech service busy hi rahi.');vcLiveStop();return}await vcSleep(600);continue}
     VC.retry=0;
     if(r==='err'){vcLiveStop();return}
-    if(r==='cancel'){if(typeof document!=='undefined'&&document.hidden)continue;vcLiveStop();return}
+    if(r==='cancel'){if(typeof document!=='undefined'&&document.hidden)continue;vcInfo('Live mode band: mic ne sunna khud cancel kar diya.');vcLiveStop();return}
     if(r==='empty'){if(++VC.empty>=2){vcInfo('Live mode band: do baar kuch suna nahi.');vcLiveStop();return}}
     else if(r==='sent')VC.empty=0;
   }
