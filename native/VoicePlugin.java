@@ -485,7 +485,7 @@ public class VoicePlugin extends Plugin {
                     mp.setAudioAttributes(new AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).setUsage(AudioAttributes.USAGE_MEDIA).build());
                     mp.setDataSource(file.getAbsolutePath());
                     mp.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
-                        @Override public void onPrepared(MediaPlayer m) { m.start(); }
+                        @Override public void onPrepared(MediaPlayer m) { m.start(); bargeGrace(); }
                     });
                     mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
                         @Override
@@ -559,7 +559,7 @@ public class VoicePlugin extends Plugin {
                             ttsReady = s == TextToSpeech.SUCCESS;
                             if (ttsReady) {
                                 tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                                    @Override public void onStart(String id) {}
+                                    @Override public void onStart(String id) { bargeGrace(); }
                                     @Override public void onDone(String id) { endTts(null); }
                                     @Override public void onError(String id) { endTts("Android TTS error"); }
                                 });
@@ -634,11 +634,65 @@ public class VoicePlugin extends Plugin {
         call.resolve();
     }
 
+    // ---------------- barge-in (1.56000.0) ----------------
+    // bargeStart {sens 1..3} -> {ok, aec, ns} | reject. bargePoll -> {on, hit, level, env}. bargeStop. JS starts it when Chaman starts speaking and stops it when speech ends.
+    volatile BargeMonitor barge;
+
+    void bargeGrace() {
+        BargeMonitor b = barge;
+        if (b != null) b.grace();
+    }
+
+    @PluginMethod
+    public void bargeStart(PluginCall call) {
+        if (getPermissionState("mic") != PermissionState.GRANTED) {
+            call.reject("Mic permission nahi mili.", "PERMISSION");
+            return;
+        }
+        BargeMonitor old = barge;
+        barge = null;
+        if (old != null) old.stop();
+        BargeMonitor b = new BargeMonitor(call.getInt("sens", 2));
+        String err = b.start();
+        if (err != null) {
+            call.reject(err, "BARGE");
+            return;
+        }
+        barge = b;
+        JSObject r = new JSObject();
+        r.put("ok", true);
+        r.put("aec", b.aecOn);
+        r.put("ns", b.nsOn);
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void bargePoll(PluginCall call) {
+        BargeMonitor b = barge;
+        JSObject r = new JSObject();
+        r.put("on", b != null && b.running());
+        r.put("hit", b != null && b.hit());
+        r.put("level", b == null ? 0 : b.level());
+        r.put("env", b == null ? 0 : b.env());
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void bargeStop(PluginCall call) {
+        BargeMonitor b = barge;
+        barge = null;
+        if (b != null) b.stop();
+        call.resolve();
+    }
+
     @Override
     protected void handleOnDestroy() {
         main.post(new Runnable() {
             @Override
             public void run() {
+                BargeMonitor bm = barge;
+                barge = null;
+                if (bm != null) bm.stop();
                 killRecognizer();
                 restoreBeep();
                 releasePlayer(false);

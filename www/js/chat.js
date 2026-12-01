@@ -131,7 +131,7 @@ function turnWait(t,p){
   t.p=Promise.resolve(p).then(()=>{t.settled=true},()=>{t.settled=true});
   return Promise.race([p,new Promise(res=>{t.wake=()=>res(STOPPED)})]);
 }
-function stopNote(t){return{role:'assistant',content:'Stop dabaya gaya.'+(t.tool?'\n('+t.tool+' us waqt chal raha tha, wo background me poora ho sakta hai.)':''),by:'App',info:1,steps:(t.steps||[]).slice(),cards:(t.steps&&t.steps.cards&&t.steps.cards.length?t.steps.cards.slice():undefined)}}
+function stopNote(t){return{role:'assistant',content:(t.barge?'Beech me roka gaya.':'Stop dabaya gaya.')+(t.tool?'\n('+t.tool+' us waqt chal raha tha, wo background me poora ho sakta hai.)':''),by:'App',info:1,steps:(t.steps||[]).slice(),cards:(t.steps&&t.steps.cards&&t.steps.cards.length?t.steps.cards.slice():undefined)}}
 function stopTurn(){
   const t=TURN;if(!busy||!t||t.stop)return;
   t.stop=true;LAST_STOP=t;

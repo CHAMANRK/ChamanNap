@@ -1,3 +1,4 @@
+// 1.56000.0 Voice V3 (barge-in): speak over Chaman and it stops (section 'barge-in' below: vb* = native mic monitor, vcBarge/vcBargeMark/vcBargeListen, stop words). Native: BargeVad.java + BargeMonitor.java + VoicePlugin bargeStart/bargePoll/bargeStop.
 // 1.55000.0 Voice V2: the answer is spoken while it streams (section 'voice V2' below: vqBegin/vqText/vqEnd/vqCut/vqPut/vqRun/vqTurnEnd; vcTurnEnd asks vqTurnEnd first).
 // 1.54000.1 FIX: live mode closed at once after the long-press. The live screen opens while his finger is still on the mic; when he lifts it Chrome sends a click to whatever is under the finger
 //   (the screen's own 'Live band karo' button on narrow phones), which ended live. A click whose press began before the screen opened is now ignored (lvGhost). Live also says why it closed when the recognizer cancels.
@@ -15,7 +16,7 @@ var VC={st:'idle',tok:0,send:false,speakNext:false,note:false,ptr:0,vid:'',live:
 // reply-short hint for a message that came from the mic (added only to the AI request, never shown in chat)
 const VC_HINT='\n\n[voice mode: tumhara jawab bola jayega. 2-4 chhote vakya me, bolne layak likho. Code, link, table ya lambi list tab hi likho jab sach me chahiye, wo bola nahi jayega.]';
 // model default is the usual multilingual one; it is NOT verified from here. Settings > Voice > "Models ki list" shows the real list of the account.
-const VC_DEF={on:true,engine:'eleven',model:'eleven_multilingual_v2',voice:'',speed:1,lang:'hi-IN',say:'mic',keys:'',pause:1.8,beep:'mute'};
+const VC_DEF={on:true,engine:'eleven',model:'eleven_multilingual_v2',voice:'',speed:1,lang:'hi-IN',say:'mic',keys:'',pause:1.8,beep:'mute',barge:'normal'};
 const vcCfg=()=>Object.assign({},VC_DEF,S.vc||{});
 const vcKeys=c=>String((c||vcCfg()).keys||'').split(/[\s,]+/).filter(Boolean);
 const vcWhy=e=>String(errMsg(e)).replace(/\s+/g,' ').slice(0,90);
@@ -60,6 +61,7 @@ const vcLang=t=>/[ऀ-ॿ]/.test(t)?'hi-IN':'en-IN';
 // ---------- state + mic button ----------
 function vcSt(st){
   VC.st=st;
+  if(st==='speak')vbStart();else vbStop();   // 1.56000.0: the barge-in mic runs only while Chaman speaks
   const b=$('#micb');if(!b)return;
   if(b.classList&&b.classList.toggle){b.classList.toggle('rec',st==='listen');b.classList.toggle('spk',st==='speak')}
   if(b.classList&&b.classList.toggle)b.classList.toggle('live',!!VC.live);
@@ -212,7 +214,7 @@ async function vcElFetch(text,c){
 }
 async function vcSpeak(text){
   const chunks=vcChunks(vcClean(text));if(!chunks.length)return;
-  const c=vcCfg(),tok=++VC.tok;VC.note=false;vcSt('speak');
+  const c=vcCfg(),tok=++VC.tok;VC.note=false;VC.said=[];vcSt('speak');
   let el=c.engine!=='android'&&vcKeys(c).length>0;
   const fetchOf=i=>el?vcElFetch(chunks[i],c).catch(e=>({err:e})):Promise.resolve(null);
   try{
@@ -228,6 +230,7 @@ async function vcSpeak(text){
         if(VC.tok!==tok)return;
         await NV('speakAndroid',{text:chunks[i],lang:vcLang(chunks[i]),rate:Number(c.speed)||1});
       }
+      if(VC.tok===tok)VC.said.push(chunks[i]);
     }
   }catch(e){if(VC.tok===tok)vcNote('Voice fail: '+vcWhy(e))}
   finally{if(VC.tok===tok)vcSt('idle')}
@@ -274,7 +277,7 @@ function vqScan(final){
 function vqPut(txt){
   let s=VQ.s;
   if(s&&VC.tok!==s.my)return;   // he cut the speech (mic tap / Stop): the rest of this turn stays silent
-  if(!s){s=VQ.s={my:++VC.tok,q:[],fin:false,wake:null,tot:0,spoke:0,busy:false};VC.note=false}
+  if(!s){s=VQ.s={my:++VC.tok,q:[],fin:false,wake:null,tot:0,spoke:0,busy:false};VC.note=false;VC.said=[]}
   if(s.tot>=3000)return;
   vcChunks(txt,450,3000-s.tot).forEach(x=>{s.q.push({text:x,p:null});s.tot+=x.length;s.spoke++});
   if(s.wake){const w=s.wake;s.wake=null;w()}
@@ -297,6 +300,7 @@ async function vqRun(s){
       let played=false;
       if(r&&r.path){try{await NV('play',{path:r.path});played=true}catch(e){if(VC.tok!==my)return;el=false;vcNote('Audio play fail ('+vcWhy(e)+'), Android awaaz chali.')}}
       if(!played){if(VC.tok!==my)return;await NV('speakAndroid',{text:it.text,lang:vcLang(it.text),rate:Number(c.speed)||1})}
+      if(VC.tok===my)VC.said.push(it.text);   // fully spoken (for the barge-in note)
     }
   }catch(e){if(VC.tok===my)vcNote('Voice fail: '+vcWhy(e))}
   finally{if(VC.tok===my)vcSt('idle')}
@@ -311,6 +315,63 @@ function vqTurnEnd(m){
   const lt=String(VQ.last||'').trim();
   return !!lt&&String(m.content||'').indexOf(lt)>=0;
 }
+
+// ---------- barge-in (1.56000.0): speak over Chaman and it stops ----------
+// While Chaman speaks, the native BargeMonitor listens to the mic (echo-cancelled source) and BargeVad decides "someone talks over the voice".
+// JS only polls it (70 ms). A hit: speech stops at once, a still-running answer is stopped, what he really heard is kept as the answer
+// (m.barge = spoken text; aiText adds "[beech me roka gaya ...]" for the AI), and the mic opens (live mode: its loop does it, without the 450 ms wait).
+var VB={on:false,n:0,tm:0,busy:false,warned:false};
+const vbSens=()=>({off:0,low:1,normal:2,high:3})[vcCfg().barge]||0;
+function vbStart(){
+  if(VB.on||VC.noBarge||!vcCfg().on||!vbSens())return;
+  VB.on=true;const my=++VB.n;
+  NV('bargeStart',{sens:vbSens()}).then(r=>{
+    if(!VB.on||VB.n!==my)return;   // stopped meanwhile: vbStop already sent bargeStop (the plugin runs calls in order)
+    VB.aec=!!(r&&r.aec);VB.tm=setInterval(vbTick,70);
+  }).catch(e=>{
+    if(VB.n===my)VB.on=false;
+    if(!VB.warned){VB.warned=true;vcNote('Beech me bolna chalu nahi hua: '+vcWhy(e)+'. Bolna normal chalega.')}
+  });
+}
+function vbStop(){
+  if(!VB.on)return;
+  VB.on=false;VB.n++;
+  if(VB.tm){clearInterval(VB.tm);VB.tm=0}
+  NV('bargeStop').catch(()=>{});
+}
+async function vbTick(){
+  if(VB.busy||!VB.on)return;VB.busy=true;
+  try{const r=await NV('bargePoll');if(VB.on&&r&&r.hit)vcBarge()}catch(e){}
+  VB.busy=false;
+}
+const vcSaid=()=>(VC.said||[]).join(' ').trim();
+function vcBarge(){
+  if(VC.st!=='speak'||VC.barging)return;
+  VC.barging=true;
+  const said=vcSaid(),was=busy;
+  vbStop();
+  vcStop();   // VC.tok changes: the speech worker ends, native speech stops, state idle
+  VC.barged=true;
+  logAdd('barge','Beech me bola, Chaman ruk gaya'+(was?' (jawab abhi likha ja raha tha)':''));
+  if(was&&TURN){TURN.barge=true;stopTurn()}
+  vcBargeMark(said,was);
+  if(VC.live)VC.barging=false;else vcBargeListen();
+}
+function vcBargeMark(said,was){
+  if(was)H.push({role:'assistant',content:said||'(kuch bola nahi gaya)',by:'Voice',barge:said});   // the answer was still being written: what he heard is the answer
+  else for(let k=H.length-1;k>=0;k--){const x=H[k];if(x.role==='user')break;if(x.role==='assistant'&&!x.confirm&&!x.info&&!x.err){x.barge=said;break}}
+  persist();render();
+}
+async function vcBargeListen(){
+  for(let i=0;i<40&&busy;i++)await vcSleep(75);   // the stopped turn needs a moment to finish
+  VC.barging=false;
+  if(VC.live||VC.st!=='idle'||busy)return;
+  VC.barged=false;
+  await vcListen();
+}
+// "ruk" / "bas" / "chup": only stops Chaman (it already stopped), nothing is sent to the AI
+const VC_STOPW=/^(ruk(o|\s?jao|\s?ja|\s?jaa)?|bas(\s(karo|kar|bhai|ho\sgaya))?|chup(\s(raho|kar|ho\sjao))?|stop|thehro|theher\sjao|\u0930\u0941\u0915\u094b|\u0930\u0941\u0915|\u0930\u0941\u0915\s\u091c\u093e\u0913|\u092c\u0938|\u092c\u0938\s\u0915\u0930\u094b|\u091a\u0941\u092a|\u091a\u0941\u092a\s\u0930\u0939\u094b|\u0920\u0939\u0930\u094b)$/i;
+function vcStopWord(t){return VC_STOPW.test(String(t||'').toLowerCase().replace(/[.,!?\u0964"'-]+/g,' ').replace(/\s+/g,' ').trim())}
 
 // ---------- listen ----------
 function vcSend(t){
@@ -337,6 +398,7 @@ async function vcListen(){
   if(!t&&r&&r.reason!=='cancelled'){try{const p=await NV('partial');t=String((p&&p.text)||'').trim()}catch(e){}}
   lvListenEnd(t);
   if(!t){if(!r||r.reason!=='cancelled'){if(!VC.live)vcInfo('Kuch suna nahi. Mic dabake saaf bolo.');return 'empty'}return 'cancel'}
+  if(vcStopWord(t))return 'empty';   // 1.56000.0: a stop word is not a message
   if(busy)return 'busy';
   vcSend(t);return 'sent';
 }
@@ -366,7 +428,7 @@ async function vcLiveRun(my){
   VC.empty=0;VC.retry=0;VC.quietAt=0;
   while(VC.live&&VC.lt===my){
     if(!await vcLiveQuiet(my))return;
-    await vcSleep(450);   // the end of the spoken reply must not be heard as speech
+    if(VC.barged)VC.barged=false;else await vcSleep(450);   // the end of the spoken reply must not be heard as speech (after a barge-in the voice was cut, nothing to wait for)
     if(!VC.live||VC.lt!==my)return;
     if(busy||VC.st!=='idle'||vcPending())continue;
     if(!VC.quietAt)VC.quietAt=Date.now();   // silence clock starts when the mic is free again (AI think/speak time does not count)
@@ -403,7 +465,7 @@ function vcLiveStop(){
   vcStop();   // speech off, state idle, mic button back to normal, ring gone
 }
 function vcLiveToggle(){VC.live?vcLiveStop():vcLiveStart()}
-function vcOnStop(){if(VC.live)vcLiveStop();else if(VQ.s)vcStop()}   // the Stop button of a turn (chat.js)
+function vcOnStop(){if(TURN&&TURN.barge)return;if(VC.live)vcLiveStop();else if(VQ.s)vcStop()}   // the Stop button of a turn (chat.js)
 
 // called by the submit handler (chat.js) for every real message: a new message cuts the old speech, and a mic message is marked for the voice hint
 function vcOnSend(um){
@@ -418,7 +480,8 @@ function vcTurnEnd(){
   let m=null;
   for(let k=H.length-1;k>=0;k--){const x=H[k];if(x.role==='user')break;if(x.role==='assistant'&&!x.confirm&&!x.imgp){m=x;break}}
   lvReply(m);
-  if(vqTurnEnd(m))return;   // 1.55000.0: the answer was spoken while it streamed
+  const cut=!!(m&&m.barge!=null),done=vqTurnEnd(m);
+  if(done||cut)return;   // 1.55000.0: spoken while it streamed. 1.56000.0: or he talked over it, then it is not spoken again
   if(!c.on||(c.say==='off'&&!VC.live)||!(c.say==='all'||sp))return;
   if(!m||m.err||m.info||m.ui)return;
   vcSpeak(m.content).catch(()=>{});
@@ -439,6 +502,7 @@ function vcSettingsHtml(){
    +'<label>Speed (0.7 se 1.2)</label><input id="vc_speed" type="number" min="0.7" max="1.2" step="0.05" value="'+esc(String(c.speed))+'">'
    +'<label>Bolne ki bhasha (mic)</label><select id="vc_lang">'+opt('hi-IN','Hindi + English (hi-IN)')+opt('en-IN','English (en-IN)')+'</select>'
    +'<label>Ruk-ke bolne par kitna wait (sunna kab khatam maane)</label><select id="vc_pause">'+opt('1.2','Chhota (1.2 sec)')+opt('1.8','Normal (1.8 sec)')+opt('2.6','Lamba (2.6 sec)')+'</select>'
+   +'<label>Beech me bolna (Chaman bol raha ho tab tum bolo to wo ruk jaye)</label><select id=\"vc_barge\">'+opt('off','Off')+opt('low','Kam (aaram se bolna padega)')+opt('normal','Normal')+opt('high','Zyada (halki awaaz par bhi)')+'</select>'
    +'<label>Mic ki beep</label><select id="vc_beep">'+opt('mute','Sunte waqt band')+opt('on','Rehne do')+'</select>'
    +'<button type="button" class="btn" id="vc_test">Awaaz test karo</button><p class="hint" id="vc_msg">Mic ko lamba dabao = Live mode (alag AMOLED screen: gol + live transcript; sunna, jawab, bolna, phir dobara sunna). Pause/beep ka asar Google speech service par bhi nirbhar hai. Test form ki abhi ki values se chalta hai (Save zaroori nahi). Model/voice ka naam yaad se nahi, list dabake asli account se chuno.</p>'
    +'</div></details>';
@@ -448,14 +512,14 @@ function vcForm(){
   const sp=parseFloat(g('vc_speed'));
   return{on:g('vc_on')!=='off',say:g('vc_say')||'mic',engine:g('vc_eng')==='android'?'android':'eleven',keys:g('vc_keys').split(/[\s,]+/).filter(Boolean).join(', '),
     model:g('vc_model').trim()||VC_DEF.model,voice:g('vc_voice').trim(),speed:isFinite(sp)?Math.max(0.7,Math.min(1.2,sp)):1,lang:g('vc_lang')==='en-IN'?'en-IN':'hi-IN',
-    pause:[1.2,1.8,2.6].indexOf(parseFloat(g('vc_pause')))>=0?parseFloat(g('vc_pause')):1.8,beep:g('vc_beep')==='on'?'on':'mute'};
+    pause:[1.2,1.8,2.6].indexOf(parseFloat(g('vc_pause')))>=0?parseFloat(g('vc_pause')):1.8,beep:g('vc_beep')==='on'?'on':'mute',barge:['off','low','normal','high'].indexOf(g('vc_barge'))>=0?g('vc_barge'):'normal'};
 }
 function vcRead(){if(!$('#vc_on'))return;S.vc=vcForm();VC.vid='';vcMicShow();if(!vcCfg().on)vcLiveStop()}
 function vcMicShow(){const b=$('#micb');if(b)b.hidden=!vcCfg().on}
 function vcBind(){
   if(!$('#vc_on'))return;
   const c=vcCfg();
-  $('#vc_on').value=c.on?'on':'off';$('#vc_say').value=c.say;$('#vc_eng').value=c.engine==='android'?'android':'eleven';$('#vc_lang').value=c.lang;$('#vc_pause').value=String(c.pause);$('#vc_beep').value=c.beep==='on'?'on':'mute';
+  $('#vc_on').value=c.on?'on':'off';$('#vc_say').value=c.say;$('#vc_eng').value=c.engine==='android'?'android':'eleven';$('#vc_lang').value=c.lang;$('#vc_pause').value=String(c.pause);$('#vc_beep').value=c.beep==='on'?'on':'mute';$('#vc_barge').value=['off','low','normal','high'].indexOf(c.barge)>=0?c.barge:'normal';
   const msg=t=>{$('#vc_msg').textContent=t};
   const pick=(what)=>{
     const f=vcForm(),k=vcKeys(f)[0];
@@ -474,12 +538,12 @@ function vcBind(){
   $('#vc_test').onclick=async()=>{
     const f=Object.assign(vcCfg(),vcForm());
     msg('Test chal raha hai...');
-    const prev=S.vc;S.vc=f;VC.note=false;
+    const prev=S.vc;S.vc=f;VC.note=false;VC.noBarge=true;
     try{
       await vcSpeak('Namaste, main Chaman hu. Ye meri awaaz ka test hai.');
       msg(VC.note?'Test ho gaya, par ElevenLabs fail hua. Chat me wajah likhi hai (Settings band karke dekho).':(f.engine==='android'||!vcKeys(f).length?'Android awaaz chali.':'ElevenLabs awaaz chali.'));
     }catch(e){msg('Test fail: '+vcWhy(e))}
-    S.vc=prev;
+    S.vc=prev;VC.noBarge=false;
   };
 }
 {const b=$('#micb');if(b){

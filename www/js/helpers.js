@@ -25,6 +25,7 @@ function persist(){sv('nap_h',H.map(m=>m.role==='user'?Object.assign({},m,{imgs:
 function aiText(m){
   if(m.confirm)return'[app log] '+(m.confirm.type==='sms'?'SMS bhejne ka confirm':m.confirm.type==='termux'?'Termux command/file ka confirm':m.confirm.type==='cn'?'App ka kaam chalane ka confirm':'Call karne ka confirm')+' - '+m.confirm.state;
   if(m.local)return'[app log] '+(m.aiNote||m.content);
+  if(m.barge!=null)return(String(m.barge||'').trim()||'(kuch bola nahi gaya)')+' [beech me roka gaya: baaki jawab bola nahi gaya]';   // 1.56000.0: he talked over the voice, only this part was heard
   return m.content;
 }
 function acts(m,hi){
