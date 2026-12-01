@@ -175,6 +175,7 @@ const r=await turnWait(tn,ask());
     else{if(r.uiOnly&&!r.content&&typeof uiMerge==='function')uiMerge(r);else{H.push({role:'assistant',content:r.content,by:r.by,steps:r.steps,cards:(r.steps&&r.steps.cards&&r.steps.cards.length?r.steps.cards:undefined)});if(typeof uiFresh==='function')uiFresh(H[H.length-1])}logAdd('chaman','('+(r.by||'?')+') '+r.content)}}
   catch(err){if(tn.stop)H.push(stopNote(tn));else{H.push({role:'assistant',content:err.message,err:1});logAdd('error',err.message)}}
   const lnWas=LN.on;lnEnd();if(lnWas)NS('finish',finOpt({open:false})).catch(()=>{});
+  if(typeof stlEnd==='function')stlEnd();
   H=H.slice(-100);persist();TURN=null;setBusy(false);render();logFlush();
   if(typeof bubTurnEnd==='function')bubTurnEnd();
   if(typeof vcTurnEnd==='function')vcTurnEnd();

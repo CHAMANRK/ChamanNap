@@ -1,3 +1,4 @@
+// 1.55000.0 Voice V2: the answer is spoken while it streams (section 'voice V2' below: vqBegin/vqText/vqEnd/vqCut/vqPut/vqRun/vqTurnEnd; vcTurnEnd asks vqTurnEnd first).
 // 1.54000.1 FIX: live mode closed at once after the long-press. The live screen opens while his finger is still on the mic; when he lifts it Chrome sends a click to whatever is under the finger
 //   (the screen's own 'Live band karo' button on narrow phones), which ended live. A click whose press began before the screen opened is now ignored (lvGhost). Live also says why it closed when the recognizer cancels.
 // 1.54000.0 Live mode now opens its own full-screen AMOLED screen (#lvs): the dotted disc in the middle + live transcript (partial results of the recognizer),
@@ -233,6 +234,84 @@ async function vcSpeak(text){
 }
 function vcStop(){VC.tok++;NV('stopSpeak').catch(()=>{});vcSt('idle')}
 
+// ---------- voice V2 (1.55000.0): speak while the answer streams ----------
+// providers.js feeds the text of a streaming answer (vqBegin / vqText / vqEnd). Every finished sentence goes to a queue that is spoken piece by piece
+// (the next piece downloads from ElevenLabs while one plays), so the first sentence is heard long before the whole answer exists.
+// One speech session per turn (s.my = VC.tok at the start; any VC.tok change = somebody cut the speech). vcTurnEnd asks vqTurnEnd whether the final answer
+// was already spoken here; if not (answer came without streaming) the old whole-answer speak runs.
+var VQ={on:false,raw:'',from:0,last:'',dirty:false,s:null};
+function vqWanted(){const c=vcCfg();if(!c.on)return false;if(c.say==='off'&&!VC.live)return false;return c.say==='all'||!!VC.speakNext}
+function vqBegin(){
+  VQ.last='';
+  if(!vqWanted()){VQ.on=false;return}
+  if(VQ.on&&VQ.dirty&&VQ.s&&VQ.s.spoke){vcStop();VQ.s=null}   // the earlier attempt of this answer broke off: its speech is cut, this one speaks from its start
+  VQ.on=true;VQ.raw='';VQ.from=0;VQ.dirty=false;
+}
+function vqText(d){if(!VQ.on)return;VQ.raw+=d;VQ.dirty=true;vqScan(false)}
+function vqEnd(ok){if(!VQ.on)return;if(ok){vqScan(true);VQ.last=VQ.raw;VQ.dirty=false}}
+// end index of the last finished sentence / line in raw (after from), or -1. Never inside an open ``` block, never a table row.
+function vqCut(raw,from,min){
+  let e=-1,m;const re=/[.!?\u0964]+["')\]]*(?=\s)|\n/g;re.lastIndex=from;
+  while((m=re.exec(raw)))e=m.index+m[0].length;
+  if(e<=from)return -1;
+  const head=raw.slice(0,e);
+  if((head.match(/```/g)||[]).length%2){const k=head.lastIndexOf('```');e=k>from?k:-1;if(e<0)return -1}
+  // table rows (lines with a pipe) at the end wait until the table is complete (vcClean drops the whole table then)
+  const seg=raw.slice(from,e);let end=seg.length;
+  for(;;){
+    const t=seg.slice(0,end).replace(/\n$/,''),k=t.lastIndexOf('\n'),line=t.slice(k+1);
+    if(end>0&&line.indexOf('|')>=0)end=k+1;else break;
+  }
+  e=from+end;
+  return e-from>=min?e:-1;   // too short for one piece: wait for more text (small pieces sound choppy and cost more requests)
+}
+function vqScan(final){
+  const raw=VQ.raw,e=final?raw.length:vqCut(raw,VQ.from,(VQ.s&&VQ.s.spoke)?80:25);
+  if(e<=VQ.from)return;
+  const txt=vcClean(raw.slice(VQ.from,e));VQ.from=e;
+  if(txt)vqPut(txt);
+}
+function vqPut(txt){
+  let s=VQ.s;
+  if(s&&VC.tok!==s.my)return;   // he cut the speech (mic tap / Stop): the rest of this turn stays silent
+  if(!s){s=VQ.s={my:++VC.tok,q:[],fin:false,wake:null,tot:0,spoke:0,busy:false};VC.note=false}
+  if(s.tot>=3000)return;
+  vcChunks(txt,450,3000-s.tot).forEach(x=>{s.q.push({text:x,p:null});s.tot+=x.length;s.spoke++});
+  if(s.wake){const w=s.wake;s.wake=null;w()}
+  if(!s.busy){s.busy=true;vqRun(s).catch(()=>{}).then(()=>{s.busy=false})}
+}
+async function vqRun(s){
+  const c=vcCfg(),my=s.my;let el=c.engine!=='android'&&vcKeys(c).length>0;
+  const pre=()=>{if(!el)return;for(let i=0;i<Math.min(2,s.q.length);i++){const it=s.q[i];if(!it.p)it.p=vcElFetch(it.text,c).catch(e=>({err:e}))}};
+  vcSt('speak');
+  try{
+    for(;;){
+      if(VC.tok!==my)return;
+      pre();
+      const it=s.q.shift();
+      if(!it){if(s.fin)break;await new Promise(r=>{s.wake=r});continue}   // wait for the next sentence or for the end of the turn
+      const r=it.p?await it.p:null;
+      if(VC.tok!==my){if(r&&r.path)NV('discard',{path:r.path}).catch(()=>{});return}
+      if(r&&r.err){el=false;vcNote('ElevenLabs fail ('+vcWhy(r.err)+'), Android awaaz chali.')}
+      pre();
+      let played=false;
+      if(r&&r.path){try{await NV('play',{path:r.path});played=true}catch(e){if(VC.tok!==my)return;el=false;vcNote('Audio play fail ('+vcWhy(e)+'), Android awaaz chali.')}}
+      if(!played){if(VC.tok!==my)return;await NV('speakAndroid',{text:it.text,lang:vcLang(it.text),rate:Number(c.speed)||1})}
+    }
+  }catch(e){if(VC.tok===my)vcNote('Voice fail: '+vcWhy(e))}
+  finally{if(VC.tok===my)vcSt('idle')}
+}
+// the turn is over: no more text will come. true = nothing more to speak for this answer (already spoken here, cut by the user, or not speakable)
+function vqTurnEnd(m){
+  const s=VQ.s;VQ.on=false;VQ.dirty=false;VQ.s=null;
+  if(!s||!s.spoke)return false;
+  s.fin=true;if(s.wake){const w=s.wake;s.wake=null;w()}
+  if(VC.tok!==s.my)return true;   // he cut the speech (mic tap / Stop): it must not start again
+  if(!m||m.err||m.info||m.ui)return true;
+  const lt=String(VQ.last||'').trim();
+  return !!lt&&String(m.content||'').indexOf(lt)>=0;
+}
+
 // ---------- listen ----------
 function vcSend(t){
   const i=$('#in'),old=i.value,pend=PEND;
@@ -324,10 +403,11 @@ function vcLiveStop(){
   vcStop();   // speech off, state idle, mic button back to normal, ring gone
 }
 function vcLiveToggle(){VC.live?vcLiveStop():vcLiveStart()}
-function vcOnStop(){if(VC.live)vcLiveStop()}   // the Stop button of a turn (chat.js)
+function vcOnStop(){if(VC.live)vcLiveStop();else if(VQ.s)vcStop()}   // the Stop button of a turn (chat.js)
 
 // called by the submit handler (chat.js) for every real message: a new message cuts the old speech, and a mic message is marked for the voice hint
 function vcOnSend(um){
+  if(VQ.s){VQ.s.fin=true;if(VQ.s.wake){const w=VQ.s.wake;VQ.s.wake=null;w()}VQ.s=null}VQ.on=false;VQ.dirty=false;
   if(VC.live&&!VC.send)vcLiveStop();   // a typed message ends live mode
   if(VC.st==='speak')vcStop();
   if(VC.send){um.voice=1;VC.send=false}
@@ -338,6 +418,7 @@ function vcTurnEnd(){
   let m=null;
   for(let k=H.length-1;k>=0;k--){const x=H[k];if(x.role==='user')break;if(x.role==='assistant'&&!x.confirm&&!x.imgp){m=x;break}}
   lvReply(m);
+  if(vqTurnEnd(m))return;   // 1.55000.0: the answer was spoken while it streamed
   if(!c.on||(c.say==='off'&&!VC.live)||!(c.say==='all'||sp))return;
   if(!m||m.err||m.info||m.ui)return;
   vcSpeak(m.content).catch(()=>{});

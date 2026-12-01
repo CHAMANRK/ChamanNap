@@ -108,6 +108,26 @@ function chFollow(st){
   chBtn();
 }
 function chJump(){chNear=true;chNew=false;const c=$('#chat');if(c)c.scrollTop=c.scrollHeight;chBtn()}
+// 1.55000.0 chat streaming: the answer that is being written shows as growing plain text at the end of the chat (#stlive).
+// The normal full render (markdown, tables, widgets) replaces it when the turn ends (chat.js calls stlEnd before the last render).
+var STL={t:'',tm:0};
+const stlOn=()=>S.stream!==false&&S.streamChat!==false;
+function stlBegin(){STL.t='';if(STL.tm){clearTimeout(STL.tm);STL.tm=0}stlGone()}
+function stlText(d){if(!stlOn())return;STL.t+=d;if(!STL.tm)STL.tm=setTimeout(stlDraw,70)}
+function stlGone(){try{const e=$('#chat').querySelector('#stlive');if(e&&e.parentNode)e.parentNode.removeChild(e)}catch(x){}}
+function stlEnd(){STL.t='';if(STL.tm){clearTimeout(STL.tm);STL.tm=0}stlGone()}
+// a ```ui widget block is raw JSON while it streams: it is not shown, the full render draws the widget at the end
+function stlShow(t){const i=t.search(/```ui\b/i);return i>=0?t.slice(0,i).replace(/\s+$/,'')+(i>0?'\n\n':'')+'(widget ban raha hai...)':t}
+function stlDraw(){
+  STL.tm=0;
+  const c=$('#chat');if(!c||!STL.t)return;
+  const txt=stlShow(STL.t.replace(/^\s+/,''));if(!txt.trim())return;
+  const st=c.scrollTop;
+  let e=null;try{e=c.querySelector('#stlive')}catch(x){}
+  if(!e){e=document.createElement('div');e.id='stlive';e.className='msg ai stlive';c.appendChild(e)}
+  e.textContent=txt;
+  chFollow(st);
+}
 function render(){
   const c=$('#chat');
   if(!H.length){c.innerHTML='<div class="empty"><b>Chaman</b></div>';chNear=true;chNew=false;chBtn();return}
@@ -118,4 +138,5 @@ function render(){
   if(typeof lnDraw==='function')lnDraw();
   if(typeof bubSync==='function')bubSync();
   if(typeof rdSync==='function')rdSync();
+  if(STL.t)stlDraw();   // a render during a streaming answer (tool cards, confirm card) must not wipe the live text
 }

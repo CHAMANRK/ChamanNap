@@ -1,2 +1,2 @@
 // Single place the app reads its version from. scripts/bump.js keeps this and package.json in sync (patch-android.js sets the APK version from package.json).
-const APP_VER='1.54000.3';
+const APP_VER='1.55000.0';

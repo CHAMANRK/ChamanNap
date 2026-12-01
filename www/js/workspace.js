@@ -150,7 +150,7 @@ async function autoMem(p,msgs,used,final,steps){
   if(!S.ws||S.ws.auto===false||used.mem||!(used.write||used.run>=2))return;
   try{
     const m2=msgs.concat([{role:'assistant',content:final||'done'},{role:'user',content:'[AUTO from app] Kaam khatam. Agar is kaam me asli kuch hua jo aage kaam aaye (files banayi ya badli, decision, kya baaki hai), to memory_save tool se 1-3 line ka note save karo (sahi project naam, naye project ke liye desc bhi). Sirf command suggest kiya ho ya khaali note ho to skip. Kuch yaad rakhne layak nahi ho to sirf skip likho. Koi aur tool mat chalao.'}]);
-    const out=await callOpenAI(p,m2,undefined,[MEM_TOOL]);
+    const out=await callOpenAI(p,m2,undefined,[MEM_TOOL],undefined,{nostream:true});
     const c=(out&&out.tool_calls||[]).find(x=>x.function&&x.function.name==='memory_save');
     if(!c)return;
     let args={};try{args=JSON.parse(c.function.arguments||'{}')}catch(e){}

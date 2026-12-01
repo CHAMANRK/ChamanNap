@@ -1,8 +1,67 @@
+// 1.55000.0: DeepSeek / Groq / NVIDIA stream through the native Stream plugin (streamOnce); everything else and any failure to find the plugin = normal fetch.
 const T=(p,ms)=>Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(new Error('timeout')),ms))]);
 const TMO=p=>p.id==='nvidia'||p.think?130000:45000;
 const keysOf=id=>(S.keys[id]||'').split(/[\s,]+/).filter(Boolean);
 
-async function callOpenAI(p,msgs,mdl,tools,tchoice){
+// 1.55000.0 streaming (voice V2 + chat): DeepSeek, Groq and NVIDIA answer as an SSE stream read by the native Stream plugin.
+// The text is shown / spoken while it arrives (sfBegin/sfText/sfEnd -> chat live text in core.js, voice queue in voice.js). The return value is exactly
+// what the normal request returned, so the agent loop does not know the difference. No native plugin (browser, old app) or Settings off = normal fetch.
+const STREAM_IDS=['deepseek','groq','nvidia'];
+var STR={ok:true};
+const streamOn=(p,opt)=>S.stream!==false&&STR.ok&&!(opt&&opt.nostream)&&STREAM_IDS.indexOf(p.id)>=0;
+const sfBegin=()=>{try{if(typeof stlBegin==='function')stlBegin();if(typeof vqBegin==='function')vqBegin()}catch(e){}};
+const sfText=d=>{try{if(!TURN||TURN.stop)return;   // no running turn (it ended or was stopped): late text is dropped
+  if(typeof stlText==='function')stlText(d);if(typeof vqText==='function')vqText(d)}catch(e){}};
+const sfEnd=(ok,tools)=>{try{if(typeof vqEnd==='function')vqEnd(ok);if(tools&&typeof stlEnd==='function')stlEnd()}catch(e){}};
+// returns {fb:true} (use the normal fetch), {status,body} (HTTP error) or {status:200,mm} (the assembled message). Network errors throw.
+async function streamOnce(p,k,bodyO,sig){
+  bodyO.stream=true;
+  let o;
+  try{o=await NPx('Stream','open',{url:p.url,headers:{'Content-Type':'application/json','Authorization':'Bearer '+k},body:JSON.stringify(bodyO),connectMs:20000,readMs:TMO(p)})}
+  catch(e){if(e&&e.code==='NET')throw e;STR.ok=false;return{fb:true}}   // plugin missing / not Android: normal fetch from now on
+  if(!o||typeof o.status!=='number'){STR.ok=false;return{fb:true}}
+  if(o.status!==200)return{status:o.status,body:String(o.body||'')};
+  const mm={role:'assistant',content:''},tcs=[];let rc='',fin=false,got=false;
+  const close=()=>NPx('Stream','close',{id:o.id}).catch(()=>{});
+  const tn=TURN,t0=Date.now(),stopped=()=>(sig&&sig.aborted)||!!(tn&&tn.stop);   // sig can be missing in an old WebView: the turn's own stop flag counts too
+  sfBegin();
+  try{
+    for(;;){
+      if(stopped()){close();throw new Error('stop')}
+      if(Date.now()-t0>360000){close();throw new Error('timeout')}
+      const pr=await NPx('Stream','poll',{id:o.id,wait:250});
+      if(stopped()){close();throw new Error('stop')}   // Stop came while this poll was running: its text is dropped
+      for(const ln of(pr&&pr.lines)||[]){
+        if(ln==='[DONE]'){fin=true;continue}
+        let j;try{j=JSON.parse(ln)}catch(e){continue}
+        if(j.error&&!j.choices)throw new Error('stream error: '+String(j.error.message||j.error).slice(0,120));
+        const ch=j.choices&&j.choices[0];if(!ch)continue;
+        const d=ch.delta||{};
+        if(d.content){mm.content+=d.content;got=true;sfText(d.content)}
+        if(d.reasoning_content)rc+=d.reasoning_content;
+        if(d.tool_calls)for(const tc of d.tool_calls){
+          const i=tc.index==null?tcs.length:tc.index;
+          const c=tcs[i]||(tcs[i]={id:'',type:'function',function:{name:'',arguments:''}});
+          if(tc.id)c.id=tc.id;if(tc.type)c.type=tc.type;
+          if(tc.function){if(tc.function.name&&!c.function.name)c.function.name=tc.function.name;if(tc.function.arguments)c.function.arguments+=tc.function.arguments}
+          got=true;
+        }
+        if(ch.finish_reason)fin=true;
+      }
+      if(pr&&pr.done){
+        if(pr.err&&!fin)throw new Error('stream toot gaya: '+pr.err);   // cut off before the end: not a usable answer
+        break;
+      }
+    }
+  }catch(e){sfEnd(false,false);throw e}
+  const calls=tcs.filter(c=>c&&c.function&&c.function.name);
+  calls.forEach((c,i)=>{if(!c.id)c.id='call_'+i+'_'+Date.now().toString(36)});
+  if(calls.length)mm.tool_calls=calls;
+  if(rc)mm.reasoning_content=rc;
+  sfEnd(true,calls.length>0);
+  return{status:200,mm};
+}
+async function callOpenAI(p,msgs,mdl,tools,tchoice,opt){
   const ks=keysOf(p.id);if(!ks.length)return null;
   const sig=TURN&&TURN.ac?TURN.ac.signal:undefined;
   const n=ks.length,start=(S.ptr[p.id]||0)%n;let last='';
@@ -13,11 +72,22 @@ async function callOpenAI(p,msgs,mdl,tools,tchoice){
     if(i>0)lnSet(p.name.replace(' (optional)','')+': dusri key try kar raha hu','wait');
     if((cool[k]||0)>Date.now()){last='keys cooldown me';continue}
     try{
-      const r=await T(fetch(p.url,{method:'POST',signal:sig,headers:{'Content-Type':'application/json','Authorization':'Bearer '+k},body:JSON.stringify(Object.assign({model:mdl||S.models[p.id]||p.model,messages:msgs,max_tokens:p.think?8192:1024},p.think?{thinking:{type:'enabled'}}:{},tools?{tools:tools,tool_choice:tchoice||'auto'}:{}))}),TMO(p));
-      if(!r.ok){let bd='';try{bd=(await r.text()).replace(/\s+/g,' ').slice(0,140)}catch(e){}
-        if(tools&&[400,404,422].includes(r.status)&&/tool|function/i.test(bd))throw Object.assign(new Error('HTTP '+r.status+' '+bd),{noTools:true});
-        cool[k]=Date.now()+(r.status===429?60000:(r.status===401||r.status===403)?600000:15000);last='HTTP '+r.status+(bd?' '+bd:'');continue}
-      const j=await r.json();const mm=j.choices&&j.choices[0]&&j.choices[0].message;const t=mm&&mm.content;
+      const bodyO=Object.assign({model:mdl||S.models[p.id]||p.model,messages:msgs,max_tokens:p.think?8192:1024},p.think?{thinking:{type:'enabled'}}:{},tools?{tools:tools,tool_choice:tchoice||'auto'}:{});
+      let ok=false,st=0,bd='',mm=null,t='';
+      const sr=streamOn(p,opt)?await streamOnce(p,k,bodyO,sig):null;
+      if(sr&&!sr.fb){
+        st=sr.status;ok=st===200;
+        if(ok){mm=sr.mm;t=mm.content}else bd=String(sr.body||'').replace(/\s+/g,' ').slice(0,140);
+      }else{
+        delete bodyO.stream;
+        const r=await T(fetch(p.url,{method:'POST',signal:sig,headers:{'Content-Type':'application/json','Authorization':'Bearer '+k},body:JSON.stringify(bodyO)}),TMO(p));
+        ok=r.ok;st=r.status;
+        if(!ok){try{bd=(await r.text()).replace(/\s+/g,' ').slice(0,140)}catch(e){}}
+        else{const j=await r.json();mm=j.choices&&j.choices[0]&&j.choices[0].message;t=mm&&mm.content}
+      }
+      if(!ok){
+        if(tools&&[400,404,422].includes(st)&&/tool|function/i.test(bd))throw Object.assign(new Error('HTTP '+st+' '+bd),{noTools:true});
+        cool[k]=Date.now()+(st===429?60000:(st===401||st===403)?600000:15000);last='HTTP '+st+(bd?' '+bd:'');continue}
       if(tools?!(t||(mm&&mm.tool_calls&&mm.tool_calls.length)||uiWait):!t){last='empty reply';continue}
       if(p.think&&mm&&mm.reasoning_content&&typeof lnThink==='function')lnThink(mm.reasoning_content);
       S.ptr[p.id]=idx;sv('nap_s',S);return tools?mm:t;

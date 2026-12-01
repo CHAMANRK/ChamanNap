@@ -633,3 +633,6 @@ html.vlive .cwc{z-index:9}
 .lvf{flex:none;padding:6px 16px 14px;display:flex;justify-content:center}
 .lvend{min-width:200px;height:48px;border-radius:24px;border:1px solid #26302b;background:#0b0e0d;color:#dfe8e3;font-size:15px;-webkit-tap-highlight-color:transparent}
 @media(prefers-reduced-motion:reduce){#lvs.on{animation:none}}
+
+/* 1.55000.0 chat streaming: live text of the answer that is still being written (plain, replaced by the normal render at the end) */
+.msg.stlive{white-space:pre-wrap}
