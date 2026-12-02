@@ -122,7 +122,7 @@ async function waitUser0(kind,msg,after,tmo,baseR){
 }
 // AF1/AF5: one place that reads the screen for the AI. screen_read always gives the full list; after an action (auto) the new screen comes back by itself,
 // and when it looks the same as the last list the AI got, only "same" is sent (saves tokens).
-let SCR_SIG='',SCR_N=0;
+let SCR_SIG='',SCR_N=0,SCR_ACT=0;
 function scrHash(r){let h=5381;const s=(r.pkg||'')+'\n'+(r.items||[]).map(x=>(x.k||'')+':'+(x.f||'')+':'+(x.t||'')).join('\n');for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return h+':'+s.length}
 async function screenView(note,fl,auto){
   let r=await NS('read'),it=r.items||[],pre='';
@@ -144,15 +144,18 @@ async function screenView(note,fl,auto){
   return{text:out,n:it.length,same:false};
 }
 // after click/type/scroll/key: same PIN gate, Stop and Face rules as screen_read (screenView), plus the new screen in the same result
-async function screenAfter(msg,note,fl){
+async function screenAfter(msg,note,fl,hint){
   let v;
+  SCR_ACT++;
   try{v=await screenView(note,fl,true)}
   catch(e){
     if(e&&(e.code==='STOPPED'||e.code==='NOT_ENABLED'))throw e;
-    return note(msg)+'\nNayi screen padhi nahi ja saki, screen_read chalao.';
+    return note(msg)+(hint||'')+'\nNayi screen padhi nahi ja saki, screen_read chalao.';
   }
   const tag=v.n?(v.same?' (screen badli nahi)':' -> '+v.n+' items'):'';
-  return note(msg+tag)+'\n'+v.text;
+  // AF2: after the 2nd single screen action in a row, remind the AI to batch the steps it already knows
+  const tip=SCR_ACT>=2?'\nTIP: '+SCR_ACT+' single screen actions in a row. If you can already see the next 2-3 steps on this screen (labels you can read), send them together in one run_flow (click by text, type, key) instead of one call each. Stops at the first failure and returns the screen.':'';
+  return note(msg+tag)+(hint||'')+'\n'+v.text+tip;
 }
 async function screenTool(name,a,note,fl){
   if(name==='ask_user'||name==='wait_for_user'){
@@ -176,7 +179,11 @@ async function screenTool(name,a,note,fl){
   if(name==='screen_scroll'){await NS('scroll',{direction:a.direction||'down'});await sleep(600);return await screenAfter('Scroll '+(a.direction||'down'),note,fl)}
   if(name==='screen_key'){
     const r=await NS('key',{key:String(a.key||'')});await sleep(700);
-    if(!r.ok){fl.bad=true;return note('Key: '+a.key+' (nahi chala)')}
+    if(!r.ok){
+      fl.bad=true;
+      const hint=a.key==='enter'?' Enter tabhi chalta hai jab text box focus me ho (keyboard khula ho): pehle text box tap karo, ya screen_type me submit=true use karo.':'';
+      return await screenAfter('Key: '+a.key+' (nahi chala)',note,fl,hint);
+    }
     if(a.key==='lock'||a.key==='screenshot')return note('Key: '+a.key);
     return await screenAfter('Key: '+a.key,note,fl);
   }
@@ -187,7 +194,7 @@ async function execTool0(name,a,steps,fl){
   const bad=s=>{fl.bad=true;return note(s)};
   const say=(content,x)=>H.push(Object.assign({role:'assistant',content,by:'Phone',local:1},x||{}));
   try{
-    if(name.indexOf('screen_')!==0)SCR_SIG='';
+    if(name.indexOf('screen_')!==0){SCR_SIG='';SCR_ACT=0}
     if(typeof faceGate==='function'){const fg=await faceGate(name,a);if(fg)return bad(fg)}
     if(name==='who_is_there')return await faceWho(a,note,fl);
     if(name.indexOf('screen_')===0||name==='ask_user'||name==='wait_for_user')return await screenTool(name,a,note,fl);
