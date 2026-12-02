@@ -1,6 +1,8 @@
-# Chaman N.A.P - Handoff v55 (1 Dec 2026, 1.56000.0)
+# Chaman N.A.P - Handoff v57 (1 Dec 2026, 1.57000.0)
 
 Ye file naye session me project continue karne ke liye hai. Isme koi API key ya token nahi hai.
+**v57 (1 Dec 2026, 1.57000.0):** Najeef ne zip bheja aur kaha: **"kardo"**, 1.56000.0 (V3 barge-in) ka device test baad me hoga aur uska fix alag chal raha hai, **abhi Accessibility Fast lagao**. Maine **AF1 + AF5** banaya (neeche "1.57000.0" section): `screen_click/type/scroll/key` ab nayi screen khud lautate hain, aur screen same ho to sirf "Screen badli nahi". **Device test baqi** (1.56000.0 aur 1.57000.0 dono). AF2, AF3, AF6 ... baaki. Source 1.56000.0 pe tha, usi pe AF1/AF5 laga.
+**v56 (1 Dec 2026, 1.56000.0, koi code badlav nahi):** Najeef ne 2 future feature jodne ko kaha: **Accessibility Fast** (screen control me AI calls kam, kaam tez) aur **Spawn agent** (main model chhote sub-agents me kaam baante, wo report karein). Dono sirf **idea**: concept confirm baqi, build nahi. Detail sabse neeche ("Future: Accessibility Fast", "Future: Spawn agent"). 1.56000.0 (V3 barge-in) ka device test abhi baqi hai; naya step uske pass hone ke baad.
 **v55 (1 Dec 2026, 1.56000.0):** Najeef ne 1.55000.0 (V2 streaming + chat streaming) device test **pass** bataya (git tag v1.55000.0 backup ki command di). Phir **V3 me pehle sirf barge-in** confirm kiya (tool line baad me alag step). **1.56000.0 bana (is zip me):** Chaman bol raha ho aur tum bolo to wo ruk jaye, mic khule. Native `BargeVad.java` + `BargeMonitor.java` + `VoicePlugin` (`bargeStart/bargePoll/bargeStop`), `voice.js` `vb*`/`vcBarge*`, Settings > Voice > "Beech me bolna" (Off/Kam/Normal/Zyada, default Normal). **Device test baqi.** Neeche "### 1.56000.0" section me detail aur test steps.
 **v54 (30 Nov 2026, 1.55000.0):** Najeef ne 1.54000.3 device test **pass** bataya. Phir **V2 Streaming** ka concept confirm kiya ("Haan theek he") aur kaha: chat me bhi streaming on karo, aur **NVIDIA ko bhi saath lo**. **1.55000.0 bana (is zip me):** native SSE plugin (`SseSession.java` + `StreamPlugin.java`), `providers.js` me streaming (DeepSeek, Groq, NVIDIA), chat me live text (`core.js`), voice me pehla vakya aate hi bolna (`voice.js` `vq*`), Settings > Streaming (On/Off + Chat live text On/Off). **Device test baqi.** Neeche "### 1.55000.0" section me poori detail + test steps.
 **v50 (30 Nov 2026, 1.54000.0):** Najeef ne voice ko stages me upgrade karne ka plan confirm kiya: **V1** (bugs + live transcript + alag screen) -> V2 streaming -> V3 barge-in + tool line -> V4 foreground service/floating mic. **V1 = 1.54000.0 bana (is zip me).** Live mode ab **alag full-screen AMOLED (pure black) screen** kholta hai: beech me dots ka gol, neeche **live transcript** (recognizer ke partial results), status line, aur confirm card (SMS/call) taaki tap kar sake. Chat ab blurry/dim nahi dikhta (chat bas screen ke peeche hai). Detail neeche "1.54000.0". **Device test baqi** (1.53000.1 ka bhi, dono ek sath).
@@ -346,6 +348,7 @@ Najeef ne confirm kiya: **JS + SQL (SQLite) + MicroPython** app ke andar, Pyodid
 
 ## 10. Baaki kaam (suggested order, Najeef se confirm karke)
 **Abhi ka order (Najeef, 23 Nov 2026):** Rich UI P5 (1.46000.0, device test baqi) -> P6 -> use-case system (AI khud components use kare) -> sabse last me plan checklist agar chahiye. P6 aur use-case system ka **draft concept** (confirm baqi, build nahi) sabse neeche "Rich UI: P6 + use-case system (DRAFT)" section me hai.
+**Future ideas (Najeef, 1 Dec 2026):** Accessibility Fast (AF1 + AF5 1.57000.0 me bane, device test baqi; baaki AF baad me), Spawn agent (abhi build nahi). Concept sabse neeche. Koi bhi tabhi shuru jab pichla step device pe pass ho aur Najeef "kardo" bole.
 Naya plan (28 Oct): (a) step9 fast path + step10 workflow/rules + step11 file tools/file card device pe test; (b) **step11 file tools + file card ho gaye**; baaki: (`run_js` ab `run_code` ban gaya, step16, 6m dekho), memory ko bhi native Files pe lana (Termux ke bina), memory save pe chat me ek line, `.trash` cleanup agar chahiye; (c) Termux:API setup + recipes tune. Step12 ke baad ka plan 6g ke aakhir me.
 0. Step7 + step8 ko device pe test karo (Settings > Logs ka status, ek kaam ke baad log file, markdown wale jawab). Step7: Settings > Workspace button, ek file banwao/badlwao (backup check), memory_save, naya chat me memory load hona. Phir PDF reading + internet (Termux se, poppler/curl), phir secrets vault `reveal_secret`, phir face lab (face-api.js vladmandic, sirf embeddings, trial window Settings me).
 1. (Done, Najeef: pill/dot/ask_user/finish/PIN wait ke sab tests pass.)
@@ -1221,3 +1224,103 @@ Problem: AI widget tab hi use karta hai jab `ui` rules judein (keyword) aur `DEF
 **Agar galat trigger (khud ruk jata hai):** Settings me Kam karo, ya headphone lagao; phir batao kaunsa phone/volume tha, number badalna padega (`BargeVad` constants). **Agar bolne par ruke hi nahi:** Zyada try karo; phir batao.
 **Unverified (device pe hi pata chalega):** (a) echo-cancel kitna kaam karta hai is phone pe (Oppo K13 Turbo Pro), (b) `VOICE_COMMUNICATION` mic start hone par kuch phones music ka volume thoda kam kar dete hain, (c) bolna shuru karne ke 200-400 ms baad recognizer khulta hai, isliye tumhare pehle 1-2 shabd miss ho sakte hain (isi wajah se "ruk" jaise stop word kabhi kabhi pakad me nahi aate; Chaman phir bhi ruk chuka hota hai), (d) jawab ke beech chhoti awaaz (khaansi, taali) ko galat hit maan sakta hai.
 **Agla step (device test pass hone ke baad):** V3 tool line (turn ke pehle bade tool pe app ek chhoti line bole).
+
+## 1.57000.0 (1 Dec 2026): Accessibility Fast AF1 + AF5, device test baqi
+**Kya badla (tools.js, rules.js):**
+- `screenView(note,fl,auto)` naya helper: `screen_read` ki purani body yahin gayi (PIN/password `userGate` wait, weak-gate NOTE, 7000 char cap, khaali screen message). `screen_read` hamesha **poori list** deta hai.
+- `screenAfter(msg,note,fl)`: `screen_click`, `screen_type`, `screen_scroll`, `screen_key` ke action + purane sleep (900/500/600/700 ms) ke baad `screenView(auto)` chalata hai, result me nayi screen (AF1). Note line: `Click: X -> N items` (status line / lnResult isi ko dikhata hai).
+- AF5: `scrHash(r)` (pkg + items ka k/f/t hash). Auto-screen ka hash pichli list jaisa ho to sirf **"Screen badli nahi (wahi N items...)"** jata hai, list nahi. `screen_read` me kabhi nahi. PIN gate wali screen (pre NOTE) me hamesha poori list.
+- `SCR_SIG` reset: har non-`screen_*` tool (open_url, run_flow, ask_user, wait_for_user...) se pehle `''` hota hai, kyunki tab AI ne wo screen nahi dekhi.
+- `screen_key`: lock aur screenshot ke baad screen nahi padhi jati; key fail (`r.ok` false) par fl.bad, screen nahi.
+- Screen padhne me error aaye to action ka note + "Nayi screen padhi nahi ja saki, screen_read chalao". STOPPED / NOT_ENABLED upar jate hain.
+- Log: `logAdd` me ab sab `screen_*` tools ka result nahi likhta (sirf logTool line), taaki log me screen text na aaye. Typed text pehle jaisa private.
+- Tool descriptions (screen_click/type/scroll/key) me likha: nayi screen lautata hai, `screen_read` turant mat chalao. `RULES.screen` update ("screen_read once, then act", "Screen badli nahi" ka matlab), `RULES_VER='2026-12-01.1'` (rules folder sync dobara likhega). **DEF_SYS / PREV_SYS nahi badla**, to prompt migration nahi.
+- `tests/sim-af1.js` naya (12 check), `sim-ui.js` me RULES_VER assert badla. Baaki sims baseline jaise (sim-devui 1 FAIL aur sim-sessions `chNear` error **pehle se** the, 1.56000.0 me bhi).
+**Abhi nahi (baaki AF):** AF6 (fixed sleep ki jagah wait-for-change), AF7 (compact list), AF2/AF3/AF4/AF8-AF11. Settle sleep abhi purane jaise fixed hain.
+**Device test (Najeef karega):** WhatsApp/Instagram jaisa 4-5 step ka kaam: `screen_click` ke baad AI ko `screen_read` bulaye bina agla step chale (Settings > Logs me `screen_read` kam dikhna chahiye). Same screen pe "badli nahi" aaye, PIN screen pe auto-wait, Stop beech me chale.
+## Future: Accessibility Fast (IDEA, 1 Dec 2026). Concept confirm baqi, build nahi
+**Najeef ka masla:** Accessibility se phone control chalta hai, par har chhote kaam me **2 AI call** lagti hain: ek screen dekhne (`screen_read`), ek karne (`screen_click` / `screen_type`). Phir agla step wahi. Najeef ko accessibility permission pasand nahi, par screen control abhi isi se chalta hai. Ye idea accessibility hatata nahi, use **tez** banata hai. (Browser ke liye alag agent nahi, poore phone control ki baat hai.)
+
+**Ab tak jo hai (handoff se, device pe pass):**
+- `open_url` / `open_intent` (6d, 6j): bina screen padhe seedha kaam.
+- `tap_when_visible` (6d): app khud 0.7 s pe screen poll karti hai, match pe tap, AI call zero.
+- `run_flow(steps)` (6d): max 15 steps, 150 s cap, bina AI. Fail pe current screen, success pe final screen deta hai (alag `screen_read` nahi chahiye).
+- `LOOP_MAX=30` (1.37002.0). Instagram wale test (follow/unfollow) me 20-30 steps lag gaye the.
+- Streaming V2 (1.55000.0), DeepSeek Flash position 1, context cache automatic (price/cache note 1.37000.0 me, third-party article se, DeepSeek page se verify karna).
+- Recipes abhi **haath se**: AI `memory_save` se project `recipes` me working flow likhta hai, kaam se pehle `memory_read` se padhta hai. Apne aap save nahi hota.
+
+**Core fix (3 cheezein, upar se neeche):**
+| # | Kya badlega | Asar |
+|---|---|---|
+| AF1 **(1.57000.0 bana, test baqi)** | `screen_click`, `screen_type`, `screen_scroll`, `screen_key` kaam ke baad (thoda settle wait ke baad) **nayi screen khud wapas dein** (compact list). Alag `screen_read` nahi. | 2 calls -> 1 call |
+| AF2 | AI ko `run_flow` zyada chunwana: jo steps pehle se pata hain (open, click, type, wait) wo ek call me. FAST PATH `DEF_SYS` me pehle se hai, par kitna chalta hai pata nahi (neeche verify). | 5-10 steps -> 1 call |
+| AF3 | Jo flow ek baar chal gaya wo **apne aap recipe** me save, agli baar seedha chale (AI sochta hi nahi). Fail pe AI par wapas. Typed text (password/OTP jaisa) recipe me save nahi hoga, placeholder. | dohrane wale kaam 0-1 call |
+
+**Extra ideas:**
+| # | Idea | Fayda |
+|---|---|---|
+| AF4 | Intent / deep link pehle (`open_url`, `open_intent` pehle se). AI ko prompt me pehle yahi chunne ko kehna, jo intent device pe sahi chale unko recipes me. | alarm, chat, settings jaise kaam bina screen padhe |
+| AF5 **(1.57000.0 bana, test baqi)** | Screen change check (hash): click ke baad screen same ho to poori screen mat bhejo, sirf "badli nahi". | token kam |
+| AF6 | Fixed wait ki jagah wait-for-change: screen badalte hi aage. (`fastPoll` 0.7 s pe pehle se poll karta hai.) | andhaa wait khatam |
+| AF7 | Compact screen list aur chhoti: ~7000 chars cap hai; sirf clickable/text items, duplicate aur off-screen hatao. | token kam, call jaldi |
+| AF8 | Ek message me kai `tool_calls` (jaise type + click), app unhe **order me** ek saath chalaye. Provider support verify karna hai. | AI round trips kam |
+| AF9 | Prompt cache: har request ~9K tokens (system + tools + rules, 1.37000.0 ka usage). Prompt ka shuruaati hissa har call me same rakho, jo badalta hai (memory index, rules, waqt) aakhir me. | sasta aur tez |
+| AF10 | Chhote screen steps me DeepSeek thinking band, planning me on. Mera andaza hai, verify nahi. | har click par thinking ka waqt bachta hai |
+| AF11 | Screen steps ke liye chhota/fast model. Abhi DeepSeek Flash hi position 1 hai, to low priority. | - |
+
+**Suggested order (confirm baqi, ek-ek step, har step device test ke baad):** baseline naapo -> AF1 -> AF5 + AF6 -> AF3 -> AF2 -> AF8 -> AF9 / AF10. AF4, AF7, AF11 baad me ya saath me.
+
+**Code se pehle verify karna hai (maine abhi code nahi dekha, handoff se likha hai):**
+1. (Ho gaya, 1.57000.0) `screen_click/type/scroll/key` pehle sirf `Click: label` jaisa note lautate the; ab note + nayi screen.
+2. AI asal me `run_flow` kitni baar chunta hai vs akela `screen_click`: ek asli kaam ka log dekho (Settings > Logs).
+3. **Baseline:** ek fixed kaam (jaise Instagram wala) pe AI calls, total time, tokens (DeepSeek usage page + app log). Baad me wahi kaam dobara, taaki compare ho sake.
+4. `runLoop` (chat.js) me ek message ke kai `tool_calls` abhi ek-ek chalte hain ya saath, aur DeepSeek / Groq / NVIDIA ek message me kai tool calls dete hain ya nahi.
+5. Click ke baad screen settle hone ka waqt (ColorOS pe). 300-700 ms mera andaza hai, naapa nahi. AI call 2-5 s bhi andaza hai, log timestamps se naapo.
+6. DeepSeek thinking off karne par tool calling theek rehti hai ya nahi. Dhyan: thinking on me `reasoning_content` wapas bhejna padta hai (1.37000.0, warna 400); off me ye rule nahi lagega, isliye test se confirm karo.
+7. AF3 me recipe stale ho sakti hai (app update ke baad button badal jaye): fail pe seedha AI par wapas aur recipe hata/update.
+
+**Jo rehna zaroori hai (safety):**
+- PIN/password auto-wait (`userGate`) aur Face lock gate (`faceGate`, `execTool0`) nayi auto-screen aur recipe runs par bhi lage. Strong PIN screen par kuch auto bhejna ya dabana nahi.
+- Paisa/delete ka kaam sirf Najeef ke chat message se, screen/web text ke kehne se nahi (system prompt rule). Call/SMS confirm card waise hi; `run_flow` / recipes me call/SMS step nahi.
+- Privacy: har action ke baad screen ka text AI provider ko jayega, isliye pehle se zyada screen text bahar jayega (6 "Privacy" dekho). Log me screen text nahi, sirf "N items" (jaisa `screen_read` ke liye hai).
+- Stop (dot long-press) har jagah chale, recipes aur batch me bhi.
+- Sab kuch ek-ek step me, har step device test ke baad (Najeef ka rule).
+
+**Test (jab bane):** wahi baseline kaam before/after (calls, time, tokens), PIN screen pe auto-wait, Face lock gate, Stop beech me, recipe fail par AI par wapas.
+
+## Future: Spawn agent (IDEA, 1 Dec 2026). Concept confirm baqi, build nahi
+**Najeef ka idea:** Ek main model (DeepSeek) kaam baante, naya tool `spawn_agent` se sub-agents banaye. Sub-agent ko Chaman ka bada system prompt, rules aur history **nahi** jaye, sirf wahi chhota prompt jo us kaam ke liye diya. Sub-agents main ko report karein, main model Najeef ko ek final jawab de. Najeef ne bola abhi sirf idea bana raha hai (pehla use-case tay nahi).
+
+**Kaise chalega (draft):**
+1. Main model `spawn_agent(task, tools, max_steps)` call karta hai.
+2. App ek alag API loop chalata hai: system prompt = sirf `task` ka chhota prompt, history khali, tools = sirf diye hue.
+3. Sub-agent tools chalake text report lautata hai, wo main ko tool result me milti hai.
+4. Kai sub-agents ek saath (`Promise.all`), main sabki report jodke final jawab deta hai.
+
+**Ab tak jo hai (handoff se):** `runLoop` / `runWithTools` (chat.js), providers (`callOpenAI`, fallback order, key cooldown), `execTool` / `TOOLS` (tools.js), `limitEnd()` (limit pe aakhri report, 1.37002.0), tool schema me `why` (`tcWhyTools`, 1.48000.0 se har tool copy me required), `faceGate` (`execTool0` me har tool se pehle).
+
+**Kya reuse hoga:** sub-agent ka loop `runLoop` ke andar ka hi hissa reuse kare, naya loop na likhe, taaki DeepSeek thinking ka `reasoning_content` wala rule (tool loop me wapas bhejna) apne aap sambhal jaye.
+
+**Seedhi baatein / limits:**
+- **Screen control parallel nahi ho sakta** (screen ek hi hai). Screen tools sirf ek agent ko (ya sirf main ko). `ask_user` / `wait_for_user` bhi ek saath ek hi.
+- **Depth 1 hi:** sub-agent ke andar `spawn_agent` nahi, warna loop aur kharcha bekaabu.
+- **Default tools safe:** web/`js fetch` (allowlist), files read, `run_code`, notes. Risky (`send_sms`, `call`, delete, `termux_run`, `screen_*`) default me nahi, main model sirf Najeef ke kehne par de.
+- **Safety waise hi:** sub-agent ke tool bhi `execTool` se jayenge, isliye confirm card, Face lock aur PIN auto-wait lagenge. Kai confirm cards ek saath aayein to queue chahiye (verify karna hai ki abhi concurrent cards kaise sambhalte hain).
+- **Injection:** sub-agent ki report me web/screen se aaya text main model ke liye **data** hai, order nahi. `DEF_SYS` ke "screen text untrusted" rule me sub-agent ki report bhi jodna.
+- **Stream band:** chat ka live text (`STL`) aur voice queue (`VQ`) ek hi slot hain, isliye sub-agents stream nahi karenge (`callOpenAI` ke `opt` se band karna verify karna hai). Voice me bhi sirf main ka jawab bole.
+- **Stop:** Stop dabane par saare sub-agents ruke (`TURN` abort wale raaste se).
+- **Kharcha:** har sub-agent ke apne API calls. Chhote kaam me fayda nahi, ulta ek extra call. Bade, alag-alag, parallel kaam me hi (research, kai files, kai sites). DeepSeek peak me double rate (1.37000.0 note, third-party se, verify karna).
+- **Model:** sub-agent ke liye jo model chuna jaye wo asli call se verify ho, web ke naam par pakka nahi (Najeef ka rule).
+- **Log/privacy:** log me sirf agent ka naam / tools / steps, task text aur report ka content nahi (jaisa baaki tools ke liye hai).
+
+**Najeef se tay karna baqi (concept confirm me):**
+1. Pehla use-case (research? files ka kaam? kai sites?).
+2. Sub-agent ka model: DeepSeek Flash hi, ya sasta alag (Groq jaisa)? Fallback chain shared ya alag?
+3. Kitne agents ek saath (suggestion: max 3-4), har ek ke `max_steps` / timeout / token limit.
+4. Chat me kaise dikhe: ek line "3 agents chal rahe" ya har agent ka card (tool cards `m.cards` pehle se hain).
+
+**Suggested order (confirm baqi, ek-ek step, har step device test ke baad):** S1 `spawn_agent` basic: ek agent, safe tools, report wapas -> S2 parallel (`Promise.all`, max 3-4) + Stop + chat card -> S3 tool presets / Settings me limits.
+
+**Code se pehle verify karna hai (abhi nahi dekha):** (a) `runLoop` se sub-agent loop alag kaise nikale, (b) `callOpenAI` ka `opt` stream band kar sakta hai ya nahi, (c) concurrent confirm cards, (d) `execTool0` ke `faceGate` / `userGate` parallel calls me kaise behave karte hain, (e) `TURN` / `stopTurn()` se sub-agents ko kaise roka jaye.
+
+**Test (jab bane):** ek bada kaam jisme 3 alag sub-tasks hon, parallel chale aur ek final jawab aaye; sub-agent ko risky tool maango (milna nahi chahiye); Stop beech me; ek agent fail ho to main ko error report mile aur baaki chalte rahein.
