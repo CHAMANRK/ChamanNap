@@ -33,6 +33,7 @@ function logTool(name,a){
     case'run_code':return name+' '+cut(a.lang,8)+' ('+String(a.code==null?'':a.code).length+' chars'+(a.csv?', csv':'')+(a.db?', db':'')+')';
     case'set_switch':return name+' '+cut(a.text,40)+' '+a.state;
     case'open_intent':return name+' '+cut(a.name,40)+' ['+Object.keys(a.params&&typeof a.params==='object'?a.params:{}).join(',')+']';
+    case'run_recipe':return name+' '+cut(a.name,30)+(a.params&&typeof a.params==='object'?' ('+Object.keys(a.params).length+' params)':'');
     case'run_flow':return name+' ['+(Array.isArray(a.steps)?a.steps.map(s=>s&&s.do).join(','):'')+']';
   }
   const o=Object.assign({},a);delete o.status;

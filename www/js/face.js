@@ -35,7 +35,7 @@ function flCfg(){
 // which area a tool belongs to (null = never gated)
 function flArea(name,a){
   if(name==='screen_key'&&a&&a.key==='lock')return null;
-  if(/^screen_/.test(name)||/^(ask_user|wait_for_user|tap_when_visible|run_flow|set_switch)$/.test(name))return'screen';
+  if(/^screen_/.test(name)||/^(ask_user|wait_for_user|tap_when_visible|run_flow|run_recipe|set_switch)$/.test(name))return'screen';
   if(/^termux_/.test(name)||name==='api_check'||name==='device_api')return'termux';
   if((/^file_/.test(name)&&name!=='file_present')||name==='edit_file')return'files';
   if(/^(call|send_sms|read_sms)$/.test(name))return'comms';

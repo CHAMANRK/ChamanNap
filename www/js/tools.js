@@ -122,7 +122,7 @@ async function waitUser0(kind,msg,after,tmo,baseR){
 }
 // AF1/AF5: one place that reads the screen for the AI. screen_read always gives the full list; after an action (auto) the new screen comes back by itself,
 // and when it looks the same as the last list the AI got, only "same" is sent (saves tokens).
-let SCR_SIG='',SCR_N=0,SCR_ACT=0;
+let SCR_SIG='',SCR_N=0,SCR_ACT=0,SCR_TURN=-1;
 function scrHash(r){let h=5381;const s=(r.pkg||'')+'\n'+(r.items||[]).map(x=>(x.k||'')+':'+(x.f||'')+':'+(x.t||'')).join('\n');for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return h+':'+s.length}
 async function screenView(note,fl,auto){
   let r=await NS('read'),it=r.items||[],pre='';
@@ -198,6 +198,7 @@ async function execTool0(name,a,steps,fl){
     if(typeof faceGate==='function'){const fg=await faceGate(name,a);if(fg)return bad(fg)}
     if(name==='who_is_there')return await faceWho(a,note,fl);
     if(name.indexOf('screen_')===0||name==='ask_user'||name==='wait_for_user')return await screenTool(name,a,note,fl);
+    if(name==='run_recipe')return await runRecipe(a,note,fl);
     if(name==='open_url'||name==='open_intent'||name==='set_switch'||name==='tap_when_visible'||name==='run_flow')return await fastTool(name,a,note,fl);
     if(name.indexOf('file_')===0||name==='edit_file')return await fileTool(name,a,note,fl);
     if(name==='app_call')return await cnTool(a,note,fl);
@@ -251,7 +252,9 @@ async function execTool0(name,a,steps,fl){
     if(c==='FACE_REQUIRED')return bad('FACE_NOT_VERIFIED: Face verify ki meyad khatam ho gayi. Najeef se kaho dobara bole, tab face check hoga.');
     if(c==='NEED_WRITE_SETTINGS')return bad('Brightness ke liye "Modify system settings" permission chahiye. Settings khul gayi hai, Najeef allow karke dobara bole.');
     if(c==='NOT_FOUND'&&name==='open_app')return bad('"'+(a.name||'')+'" naam ka app nahi mila.');
-    return bad('Fail: '+errMsg(e));
+    let sn='';
+    if(/^screen_(click|type|scroll|key)$/.test(name)){SCR_SIG='';try{const v=await screenView(note,fl,true);sn='\n'+v.text}catch(x){}}
+    return bad('Fail: '+errMsg(e))+sn;
   }
 }
 // Pill dot: orange while a step runs, green when it worked, red when it failed. (ask/wait tools draw their own overlay.)
@@ -260,7 +263,8 @@ async function execTool(name,a,steps){
   const why='why' in a?String(a.why==null?'':a.why):'';
   if('why' in a){a=Object.assign({},a);delete a.why}
   const fl={bad:false},own=name==='ask_user'||name==='wait_for_user';
-  if(name==='open_app'||name.indexOf('screen_')===0||own||/^(open_url|open_intent|set_switch|tap_when_visible|run_flow)$/.test(name))LEFT_APP=true;
+  if(name==='open_app'||name.indexOf('screen_')===0||own||/^(open_url|open_intent|set_switch|tap_when_visible|run_flow|run_recipe)$/.test(name))LEFT_APP=true;
+  if(name.indexOf('screen_')===0||/^(tap_when_visible|run_flow|run_recipe|set_switch)$/.test(name))SCR_TURN=H.filter(m=>m.role==='user').length;
   if(own)LN.hold=true;
   const it=lnStep(name,a),n0=steps.length,cd=typeof tcBegin==='function'?tcBegin(steps,name,a,why):null;
   if(own){LN.state='wait';lnDraw()}
