@@ -2,7 +2,7 @@
 // These only SHOW and RECORD work. The tools, the AI text and the overlay status line work as before.
 // - m.steps (plain strings) stays: the AI still reads it (providers.js stepsNote). m.cards is the structured copy for the UI.
 // - A card: {n:tool, k:kind, l:label, g:target, s:run|ok|fail, t0, t:ms, r:result, nt:[notes], i,j: range of m.steps it wrote}
-const TC_MAX=40,TC_NOTES=6,TC_NOTE_LEN=200;
+const TC_MAX=60,TC_NOTES=6,TC_NOTE_LEN=200;
 const tcCut=(s,n)=>{s=String(s==null?'':s).replace(/\s+/g,' ').trim();return s.length>n?s.slice(0,n-3)+'...':s};
 function tcFmt(ms){
   if(!(ms>=0))return'';
@@ -67,8 +67,9 @@ function tcFull(steps,name,a){
   steps.fcb+=o.length;
   return o;
 }
+let TC_ST=null;
 function tcBegin(steps,name,a,why){
-  TC_CUR=null;
+  TC_CUR=null;TC_ST=steps||null;
   try{
     if(!steps)return null;
     if(!steps.cards)steps.cards=[];
@@ -87,6 +88,54 @@ function tcEnd(c,steps,name,a,bad,res,note){
     c.r=typeof lnResult==='function'?lnResult(name,a,bad,res,note):'';
     c.j=steps.length;
     c.nt=steps.slice(c.i,c.j).slice(0,TC_NOTES).map(x=>tcCut(x,TC_NOTE_LEN));
+    if(TC_OUT.test(name))tcOutSave(c,steps,res);
+    const tm=TM_OF.get(c);if(tm){delete tm.term;TM_OF.delete(c)}   // the card owns the terminal output now (no second copy in the chat history)
+  }catch(e){}
+}
+// 1.60000.0: output of read-type tools for the card detail. Allow-list only: screen / SMS / call / typed text / memory / notes never land here.
+const TC_OUT=/^(file_read|file_list|file_search|termux_read_file|api_check|js_site_check|schedule_list|rule_list)$/;
+const TC_OC=1500,TC_OCT=10000,TC_TERM=3000,TC_TERMT=20000;
+function tcOutSave(c,steps,res){
+  let t=tcAnsi(String(res==null?'':res)).replace(/\r/g,'').trim();
+  if(typeof logClean==='function')t=logClean(t);
+  if(!t)return;
+  steps.ob=steps.ob||0;
+  const room=Math.min(TC_OC,TC_OCT-steps.ob);
+  if(room<=0)return;
+  c.o=t.length>room?t.slice(0,room)+'\n... ('+(t.length-room)+' char aur)':t;
+  steps.ob+=c.o.length;
+}
+// AI text written between tool calls (say) and its reasoning (think, live only). They are steps of the same timeline, in order.
+function tcNote(steps,k,text,max){
+  try{
+    if(!steps||!text)return;
+    let t=String(text).replace(/\r/g,'').replace(/[ \t]+\n/g,'\n').replace(/\n{3,}/g,'\n\n').trim();
+    if(!t)return;
+    if(typeof logClean==='function')t=logClean(t);
+    if(t.length>max)t=t.slice(0,max-3)+'...';
+    if(!steps.cards)steps.cards=[];
+    if(steps.cards.length>=TC_MAX)return;
+    steps.cards.push({n:k,k:k,l:'',w:t,g:'',s:'ok',t0:0,t:0,r:'',nt:[],i:steps.length,j:steps.length});
+  }catch(e){}
+}
+const tcSay=(steps,text)=>tcNote(steps,'say',text,600);
+const tcThink=(steps,text)=>tcNote(steps,'think',text,400);
+// what is saved in the chat history: reasoning is never saved (it can quote an SMS or a file)
+const tcKeep=cs=>{const a=(cs||[]).filter(c=>c&&c.k!=='think');return a.length?a:undefined};
+// terminal / code output belongs to the card of the running tool. The separate chat message is hidden (hc) and drops its copy when the tool ends.
+const TM_OF=new WeakMap();
+function tcTermSync(tm){
+  try{
+    const c=TC_CUR;if(!c||c.k!=='term'||!tm||!tm.term||!TC_ST)return;
+    const t=Object.assign({},tm.term);
+    if(t.out!=null){
+      t.out=String(t.out);
+      TC_ST.tob=Math.max(0,(TC_ST.tob||0)-(c.term&&c.term.out?c.term.out.length:0));
+      const room=Math.max(0,Math.min(TC_TERM,TC_TERMT-TC_ST.tob));
+      if(t.out.length>room)t.out=t.out.slice(0,room)+'\n... ('+(t.out.length-room)+' char aur)';
+      TC_ST.tob+=t.out.length;
+    }
+    c.term=t;tm.hc=1;TM_OF.set(c,tm);
   }catch(e){}
 }
 const TC_ICO={
@@ -105,63 +154,107 @@ function tcStat(s){
   if(s==='run')return'<span class="tcs spin" role="img" aria-label="chal raha hai"></span>';
   return'<svg class="tcs '+s+'" viewBox="0 0 24 24" role="img" aria-label="'+(s==='ok'?'ho gaya':'fail')+'">'+(s==='ok'?'<path d="M5 12.5l4.5 4.5L19 7.5"/>':'<path d="M6 6l12 12M18 6L6 18"/>')+'</svg>';
 }
-function tcRow(c,ci){
-  const st=c.s||'ok',run=st==='run',open=!!c.x||(ci!=null&&run);
-  const tm=run?tcFmt(Date.now()-(c.t0||Date.now())):tcFmt(c.t);
-  let body='';
+function tcLive(){
+  try{return(typeof TURN!=='undefined'&&TURN&&TURN.steps&&TURN.steps.cards)||[]}catch(e){return[]}
+}
+// ---------- 1.60000.0: activity timeline ----------
+// ONE component for the running turn (under the status line) and for a finished message. Steps = m.cards:
+//   tool cards, {k:'say'} = AI text written between two tool calls (it used to vanish), {k:'think'} = live only, never saved.
+// View state: v=0 one line / summary, v=1 list of steps, v=2 detail of step d. Everything (command, terminal, diff, output) is in the detail.
+TC_ICO.say='<path d="M5 5h14v10H10l-5 4z"/>';
+TC_ICO.think='<circle cx="7" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="17" cy="12" r="1.4"/>';
+TC_ICO.list='<path d="M4 7h16M4 12h16M4 17h16"/>';
+const TL_BACK='<svg class="tck bk" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>';
+const tlTxt=c=>c.k==='say'||c.k==='think'?c.w:(c.w||c.l||c.n);
+const tlOnlyTxt=c=>c.k==='say'||c.k==='think';
+function tcAnsi(s){return String(s==null?'':s).replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g,'').replace(/\x1b\][^\x07]*\x07/g,'')}
+const OUT_LANG={js:'javascript',mjs:'javascript',json:'json',py:'python',html:'html',css:'css',sh:'bash',md:'',txt:''};
+function outLang(g){const m=/\.([a-z0-9]+)\s*$/i.exec(String(g||'').trim());return m?(OUT_LANG[m[1].toLowerCase()]||''):''}
+// output viewer for non-terminal tools: json pretty, code colour (by file extension), plain with ANSI removed, copy, long = show all
+function outH(text,g){
+  let t=tcAnsi(text),lang=outLang(g);
+  const tj=t.trim();
+  if(/^[\[{]/.test(tj)){try{t=JSON.stringify(JSON.parse(tj),null,2);lang='json'}catch(e){}}
+  const n=t.split('\n').length;
+  let body;
+  try{body=lang&&typeof hlOr==='function'?hlOr(t,lang):trLines(t,false)}catch(e){body=esc(t)}
+  return'<div class="trm ok"><div class="trh"><span class="trd"></span><span class="trt">'+esc(lang||'Output')+'</span><span class="tlsp"></span>'
+    +'<button type="button" class="trc cpx" aria-label="Output copy karo">'+(typeof ICO_COPY!=='undefined'?ICO_COPY:'Copy')+'</button></div>'
+    +'<pre class="tro">'+body+'</pre>'+(n>12?'<button type="button" class="trx" aria-expanded="false">Poora dikhao ('+n+' lines)</button>':'')+'</div>';
+}
+const tlHas=c=>tlOnlyTxt(c)?(c.w.length>150||c.w.indexOf('\n')>=0):true;
+function tlRow(c,ci,sel){
+  const st=c.s||'ok',run=st==='run',to=tlOnlyTxt(c);
+  const tm=to?'':run?tcFmt(Date.now()-(c.t0||Date.now())):tcFmt(c.t);
   const dsum=c.df&&c.df.length?dfStat(c.df.reduce((x,f)=>x+f.a,0),c.df.reduce((x,f)=>x+f.d,0)):'';
-  if(c.df&&c.df.length)body+='<div class="dfs-list">'+c.df.map(dfHtml).join('')+'</div>';
-  if(c.fc)body+='<pre class="tcc">'+esc(c.fc)+'</pre>';
-  if(c.r&&!run)body+='<div class="tcr">'+esc(c.r)+'</div>';
-  (c.nt||[]).forEach(x=>{body+='<div class="tcn">'+esc(x)+'</div>'});
-  if(run)body+='<div class="tcr">Chal raha hai...</div>';
-  if(!body)body='<div class="tcr">Koi detail nahi.</div>';
-  return'<div class="tc '+st+(open?' open':'')+'" role="listitem"'+(ci!=null?' data-ci="'+ci+'"':'')+'>'
-    +'<button type="button" class="tch" aria-expanded="'+(open?'true':'false')+'">'
+  const dt=tlHas(c);
+  return'<button type="button" class="tlr k-'+c.k+' '+st+(sel?' sel':'')+(dt?' dt':'')+'" data-ci="'+ci+'">'
     +tcSvg(TC_ICO[c.k]||TC_ICO.gear)
-    +'<span class="tcm"><span class="tcl">'+esc(c.w||c.l||c.n)+'</span>'+(c.g?'<span class="tcg">'+esc(c.g)+'</span>':'')+'</span>'
-    +dsum+tcStat(st)+'<span class="tce'+(run?' tcel':'')+'"'+(run?' data-t0="'+(c.t0||0)+'"':'')+'>'+esc(tm)+'</span>'+TC_CHEV+'</button>'
-    +'<div class="tcb">'+body+'</div></div>';
+    +'<span class="tcm"><span class="tlt">'+esc(tlTxt(c))+'</span>'+(c.g&&!to?'<span class="tcg">'+esc(c.g)+'</span>':'')+'</span>'
+    +dsum+(to?'':tcStat(st)+'<span class="tce'+(run?' tcel':'')+'"'+(run?' data-t0="'+(c.t0||0)+'"':'')+'>'+esc(tm)+'</span>')
+    +(dt?TC_CHEV:'')+'</button>';
 }
-// 3+ cards of one turn collapse into one summary row (tap = open). Live: the running card (or the last one) stays visible under it.
-const TC_GROUP=3;
-function tcSumRow(cs,open,live){
-  let ok=0,fail=0,run=0;
-  cs.forEach(c=>{if(c.s==='run')run++;else if(c.s==='fail')fail++;else ok++});
-  const p=[cs.length+' kaam'];
-  if(live){if(ok)p.push(ok+' ho gaye');if(run)p.push(run+' chal raha')}else if(ok)p.push(ok+' ok');
+const tlSec=(l,h)=>h?'<div class="tll">'+l+'</div>'+h:'';
+function tlBody(c){
+  if(tlOnlyTxt(c))return'<div class="tlx">'+esc(c.w)+'</div>';
+  const run=c.s==='run';let h='',has=false;
+  if(c.term){h+=termH(c.term,null,1);has=true}
+  else if(c.fc){h+=tlSec('Command','<pre class="tcc">'+esc(c.fc)+'</pre>');has=true}
+  if(c.df&&c.df.length){h+=tlSec('Badlav','<div class="dfs-list">'+c.df.map(dfHtml).join('')+'</div>');has=true}
+  if(c.o){h+=tlSec('Output',outH(c.o,c.g));has=true}
+  if(c.r&&!run&&(!has||(c.s==='fail'&&!c.term&&!c.o)))h+=tlSec(c.s==='fail'?'Error':'Result','<div class="tcr'+(c.s==='fail'?' bad':'')+'">'+esc(c.r)+'</div>');
+  if(!c.term&&(c.nt||[]).length)h+=tlSec('Notes',c.nt.map(x=>'<div class="tcn">'+esc(x)+'</div>').join(''));
+  if(run&&!has)h+='<div class="tcr">Chal raha hai...</div>';
+  return h||'<div class="tcr">Koi detail nahi.</div>';
+}
+function tlDetH(c){
+  const st=c.s||'ok',run=st==='run',to=tlOnlyTxt(c);
+  const tm=to?'':run?tcFmt(Date.now()-(c.t0||Date.now())):tcFmt(c.t);
+  return'<button type="button" class="tlb k-'+c.k+' '+st+'" aria-label="Wapas list me">'+TL_BACK+tcSvg(TC_ICO[c.k]||TC_ICO.gear)
+    +'<span class="tcm"><span class="tlt">'+esc(tlTxt(c))+'</span>'+(c.g&&!to?'<span class="tcg">'+esc(c.g)+'</span>':'')+'</span>'
+    +(to?'':tcStat(st)+'<span class="tce'+(run?' tcel':'')+'"'+(run?' data-t0="'+(c.t0||0)+'"':'')+'>'+esc(tm)+'</span>')+'</button>';
+}
+// the panel under the line / summary: list (v=1) or one step's detail (v=2)
+function tlPanel(cs,st,o){
+  o=o||{};
+  if(st.v===2&&cs[st.d])return'<div class="tlp"><div class="tld">'+tlDetH(cs[st.d])+'<div class="tlbody">'+tlBody(cs[st.d])+'</div></div></div>';
+  return'<div class="tlp"><div class="tl" role="list">'+cs.map((c,i)=>tlRow(c,i,i===st.d)).join('')+'</div>'+dfReviewH({cards:cs},o.hi)+'</div>';
+}
+// finished message: summary row (tap = list)
+function tlSumH(cs,open){
+  let ok=0,fail=0,run=0,ms=0,nt=0;
+  cs.forEach(c=>{if(tlOnlyTxt(c))return;nt++;if(c.s==='run')run++;else if(c.s==='fail')fail++;else ok++;if(c.t>0)ms+=c.t});
+  const p=[nt?nt+' kaam':cs.length+' note'];
   if(fail)p.push(fail+' fail');
+  if(ms>0)p.push(tcFmt(ms));
   const st=fail?'fail':run?'run':'ok';
-  return'<button type="button" class="tcsum '+st+'" aria-expanded="'+(open?'true':'false')+'">'
-    +tcSvg('<path d="M4 7h16M4 12h16M4 17h16"/>')+'<span class="tcsl">'+esc(p.join(' · '))+'</span>'+tcStat(st)+TC_CHEV+'</button>';
+  return'<button type="button" class="tcsum tlsum '+st+'" aria-expanded="'+(open?'true':'false')+'">'+tcSvg(TC_ICO.list)+'<span class="tcsl">'+esc(p.join(' \u00b7 '))+'</span>'+tcStat(st)+TC_CHEV+'</button>';
 }
-// finished message: the cards, then any step lines no card owns (rare app notes)
-function cardsH(m,hi){
+function tcHist(m){
   // a card still 'run' in history = the app stopped before it ended: show it as failed, not as running forever
-  const cs=(m.cards||[]).map(c=>c.s==='run'?Object.assign({},c,{s:'fail',t:-1,x:0,r:'ruk gaya, result nahi aaya'}):Object.assign({},c,{x:0}));
-  const rows='<div class="tcs-list tcfull" role="list">'+cs.map(c=>tcRow(c,null)).join('')+'</div>';
-  let h=(cs.length>=TC_GROUP?'<div class="tcgrp'+(m.gx?' open':'')+'" data-hi="'+hi+'">'+tcSumRow(cs,!!m.gx,false)+rows+'</div>':rows)+dfReviewH(m,hi);
+  return(m.cards||[]).filter(c=>c.k!=='think').map(c=>c.s==='run'?Object.assign({},c,{s:'fail',t:-1,r:'ruk gaya, result nahi aaya'}):c);
+}
+function actH(cs,m,hi){
+  const v=m.gv|0,open=v>0;
+  return'<div class="act'+(open?' open':'')+'" data-hi="'+hi+'">'+tlSumH(cs,open)+(open?tlPanel(cs,{v:v,d:m.gd==null?-1:m.gd},{hi:hi}):'')+'</div>';
+}
+// finished message: the activity block, then any step lines no card owns (rare app notes)
+function cardsH(m,hi){
+  const cs=tcHist(m);
+  let h=cs.length?actH(cs,m,hi):'';
   const own={};cs.forEach(c=>{for(let i=c.i;i<(c.j==null?c.i:c.j);i++)own[i]=1});
   const ex=(m.steps||[]).filter((s,i)=>!own[i]).slice(-6);
   if(ex.length)h+='<div class="steps">'+ex.map(esc).join('<br>')+'</div>';
   return h;
 }
-function tcLive(){
-  try{return(typeof TURN!=='undefined'&&TURN&&TURN.steps&&TURN.steps.cards)||[]}catch(e){return[]}
-}
-// the running turn (inside the status row): every tool of this turn, the running one open
-function tcLiveH(){
-  const cs=tcLive();
-  if(!cs.length)return'';
-  const from=Math.max(0,cs.length-8),grp=cs.length>=TC_GROUP,open=!grp||!!LN.gx;
-  let h='<div class="tcs-list live tcfull" role="list">';
-  if(from>0)h+='<div class="tcmore">+'+from+' pehle ke kaam ho chuke</div>';
-  for(let i=from;i<cs.length;i++)h+=tcRow(cs[i],i);
-  h+='</div>';
-  if(!grp)return h;
-  let pk=cs.length-1;
-  for(let i=cs.length-1;i>=0;i--)if(cs[i].s==='run'){pk=i;break}
-  return'<div class="tcgrp'+(open?' open':'')+'" data-live="1">'+tcSumRow(cs,open,true)+h+'<div class="tcs-list live tcpeek" role="list">'+tcRow(cs[pk],pk)+'</div></div>';
+function actRedraw(el){
+  try{
+    const m=H[+el.getAttribute('data-hi')];if(!m)return;
+    const t=document.createElement('div');t.innerHTML=actH(tcHist(m),m,+el.getAttribute('data-hi'));
+    const n=t.firstChild;if(!n||!el.parentNode)return;
+    el.parentNode.replaceChild(n,el);
+    const s=n.querySelector('.tlr.sel');if(s&&s.scrollIntoView)s.scrollIntoView({block:'nearest'});
+  }catch(e){}
 }
 function tcTick(){
   try{
@@ -176,7 +269,7 @@ function tcTick(){
 const TR_ERR=/\b(error|failed|failure|denied|not found|no such file|cannot|can't|traceback|exception|fatal|segmentation|unable to)\b/i;
 const TR_WARN=/\b(warn(ing)?|deprecated)\b/i;
 function trLines(out,failed){
-  const L=String(out==null?'':out).split('\n');
+  const L=tcAnsi(out).split('\n');
   let skip=0;
   if(L.length>400){skip=L.length-400;L.splice(0,skip)}
   let inErr=false;
@@ -191,7 +284,7 @@ function trText(t){
   t=t||{};
   return(t.lang?'['+t.lang+']\n'+String(t.code||'')+'\n\n':'$ '+String(t.cmd||'')+'\n')+String(t.out==null?'':t.out)+(t.code!=null&&!t.lang?'\n[exit '+t.code+']':'');
 }
-function termH(t,hi){
+function termH(t,hi,inl){
   t=t||{};
   let st=t.state||'ok';
   const live=typeof busy!=='undefined'&&busy;
@@ -203,7 +296,7 @@ function termH(t,hi){
   else badge='<span class="trb '+(st==='ok'?'ok':'fail')+'">'+(st==='ok'?'ok':(t.state==='run'?'ruk gaya':'error'))+'</span>';
   const out=String(t.out==null?'':t.out),n=out?out.split('\n').length:0;
   let h='<div class="trm '+st+'"><div class="trh"><span class="trd"></span><span class="trt">'+esc(isCode?t.lang:'Terminal')+'</span>'+badge
-    +'<button type="button" class="trc" data-hi="'+(hi==null?'':hi)+'" aria-label="Output copy karo">'+(typeof ICO_COPY!=='undefined'?ICO_COPY:'Copy')+'</button></div>';
+    +'<button type="button" class="trc'+(inl?' cpx':'')+'" data-hi="'+(hi==null?'':hi)+'" aria-label="Output copy karo">'+(typeof ICO_COPY!=='undefined'?ICO_COPY:'Copy')+'</button></div>';
   if(isCode)h+='<pre class="trcode">'+esc(String(t.code||''))+'</pre>';
   else h+='<div class="trp"><span class="pr">$</span><span class="cmd">'+esc(String(t.cmd||''))+'</span></div>';
   if(st==='run')h+='<div class="trw"><span class="tcs spin" aria-hidden="true"></span>Chal raha hai...</div>';
@@ -219,20 +312,34 @@ if(typeof document.addEventListener==='function'&&$('#chat')&&$('#chat').addEven
     const T=e.target&&e.target.closest?e.target:null;if(!T)return;
     const sm=T.closest('.tcsum');
     if(sm){
-      const g=sm.parentNode,o=g.classList.toggle('open');sm.setAttribute('aria-expanded',o?'true':'false');
-      if(g.hasAttribute('data-live'))LN.gx=o;
-      else{const m=H[+g.getAttribute('data-hi')];if(m)m.gx=o?1:0}
+      const g=sm.parentNode,m=H[+g.getAttribute('data-hi')];
+      if(m){m.gv=m.gv?0:1;m.gd=-1;actRedraw(g)}
       return;
     }
-    const h=T.closest('.tch');
-    if(h){
-      const c=h.parentNode,o=c.classList.toggle('open');h.setAttribute('aria-expanded',o?'true':'false');
-      const ci=c.getAttribute('data-ci');
-      if(ci!==null&&ci!==''){const L=tcLive()[+ci];if(L)L.x=o?1:0}
+    const rw=T.closest('.tlr');
+    if(rw){
+      if(!rw.classList.contains('dt'))return;
+      const ci=+rw.getAttribute('data-ci'),g=rw.closest('.act');
+      if(g){const m=H[+g.getAttribute('data-hi')];if(m){m.gv=2;m.gd=ci;actRedraw(g)}}
+      else{LN.v=2;LN.d=ci;lnDraw()}
+      return;
+    }
+    const bk=T.closest('.tlb');
+    if(bk){
+      const g=bk.closest('.act');
+      if(g){const m=H[+g.getAttribute('data-hi')];if(m){m.gv=1;actRedraw(g)}}
+      else{LN.v=1;LN.fs=1;lnDraw()}
       return;
     }
     const rv=T.closest('.rvb');
-    if(rv){const m=H[+rv.getAttribute('data-hi')];if(m)dfvOpen(m);return}
+    if(rv){const a=rv.getAttribute('data-hi'),m=a===''||a==null?{cards:tcLive()}:H[+a];if(m)dfvOpen(m);return}
+    const cx=T.closest('.cpx');
+    if(cx){
+      const w=cx.closest('.trm'),o=w&&w.querySelector('.tro'),cd=w&&w.querySelector('.trcode'),cm=w&&w.querySelector('.cmd');
+      const tx=(cm?'$ '+cm.textContent+'\n':'')+(cd?cd.textContent+'\n\n':'')+(o?o.textContent:'');
+      copyTxt(tx||'(khaali)').then(()=>{const o2=cx.innerHTML;cx.innerHTML=typeof ICO_OK!=='undefined'?ICO_OK:'ok';setTimeout(()=>{cx.innerHTML=o2},1200)});
+      return;
+    }
     const cp=T.closest('.trc');
     if(cp){
       const m=H[+cp.getAttribute('data-hi')];

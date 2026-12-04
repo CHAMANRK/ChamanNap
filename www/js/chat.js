@@ -49,7 +49,7 @@ async function runLoop(p){
   for(let n=0;n<LOOP_MAX;n++){
     if(tn.stop)return stopped();
     let out;
-    lnSet(by+' se jawab ka wait','wait');
+    lnSet(by+' se jawab ka wait','wait');LN.th='';
     try{out=await callOpenAI(p,msgs,undefined,tools)}
     catch(e){if(e.noTools&&tools){tools=null;n--;continue}throw e}
     if(tn.stop)return stopped();
@@ -58,6 +58,7 @@ async function runLoop(p){
     const tc=out.tool_calls||[];
     if(!tc.length){const r=await finChk((out.content||'').trim()||'(khaali jawab)');if(r)return r;continue}
     msgs.push(Object.assign({role:'assistant',content:out.content||'',tool_calls:tc},p.think&&out.reasoning_content?{reasoning_content:out.reasoning_content}:{}));
+    if(typeof tcSay==='function'){if(p.think)tcThink(steps,out.reasoning_content);tcSay(steps,out.content)}   // 1.60000.0: the AI's text between tool calls stays as a step
     for(const c of tc){
       let args={};try{args=JSON.parse(c.function.arguments||'{}')}catch(e){}
       const nm=c.function.name;
@@ -131,7 +132,7 @@ function turnWait(t,p){
   t.p=Promise.resolve(p).then(()=>{t.settled=true},()=>{t.settled=true});
   return Promise.race([p,new Promise(res=>{t.wake=()=>res(STOPPED)})]);
 }
-function stopNote(t){return{role:'assistant',content:(t.barge?'Beech me roka gaya.':'Stop dabaya gaya.')+(t.tool?'\n('+t.tool+' us waqt chal raha tha, wo background me poora ho sakta hai.)':''),by:'App',info:1,steps:(t.steps||[]).slice(),cards:(t.steps&&t.steps.cards&&t.steps.cards.length?t.steps.cards.slice():undefined)}}
+function stopNote(t){return{role:'assistant',content:(t.barge?'Beech me roka gaya.':'Stop dabaya gaya.')+(t.tool?'\n('+t.tool+' us waqt chal raha tha, wo background me poora ho sakta hai.)':''),by:'App',info:1,steps:(t.steps||[]).slice(),cards:(t.steps&&t.steps.cards&&t.steps.cards.length?(typeof tcKeep==='function'?tcKeep(t.steps.cards.slice()):t.steps.cards.slice()):undefined)}}
 function stopTurn(){
   const t=TURN;if(!busy||!t||t.stop)return;
   t.stop=true;LAST_STOP=t;
@@ -172,7 +173,7 @@ $('#f').addEventListener('submit',async e=>{
     }
 const r=await turnWait(tn,ask());
     if(r===STOPPED||tn.stop)H.push(stopNote(tn));
-    else{if(r.uiOnly&&!r.content&&typeof uiMerge==='function')uiMerge(r);else{H.push({role:'assistant',content:r.content,by:r.by,steps:r.steps,cards:(r.steps&&r.steps.cards&&r.steps.cards.length?r.steps.cards:undefined)});if(typeof uiFresh==='function')uiFresh(H[H.length-1])}logAdd('chaman','('+(r.by||'?')+') '+r.content)}}
+    else{if(r.uiOnly&&!r.content&&typeof uiMerge==='function')uiMerge(r);else{H.push({role:'assistant',content:r.content,by:r.by,steps:r.steps,cards:(r.steps&&r.steps.cards&&r.steps.cards.length?(typeof tcKeep==='function'?tcKeep(r.steps.cards):r.steps.cards):undefined)});if(typeof uiFresh==='function')uiFresh(H[H.length-1])}logAdd('chaman','('+(r.by||'?')+') '+r.content)}}
   catch(err){if(tn.stop)H.push(stopNote(tn));else{H.push({role:'assistant',content:err.message,err:1});logAdd('error',err.message)}}
   const lnWas=LN.on;lnEnd();if(lnWas)NS('finish',finOpt({open:false})).catch(()=>{});
   if(typeof stlEnd==='function')stlEnd();

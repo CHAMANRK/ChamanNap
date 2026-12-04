@@ -1,7 +1,7 @@
 // step18: live status line. ONE store (LN), drawn twice: in the chat (instead of the 3 dots) and as the overlay line
 // over other apps (native 'line'). The app writes every word, the AI never does. Starts when the message is sent,
 // ends when the answer is ready: waiting for a provider, provider switch, tools, confirm waits.
-var LN={on:false,text:'',state:'run',items:[],open:false,tw:0,last:'',timer:0,hold:false,th:''};
+var LN={on:false,text:'',state:'run',items:[],open:false,tw:0,last:'',timer:0,hold:false,th:'',v:0,d:-1,fs:0};
 const LN_KEEP=40;
 const LN_LAB={
   torch:'Torch chala raha hu',set_volume:'Volume badal raha hu',set_brightness:'Brightness badal raha hu',
@@ -58,7 +58,7 @@ function lnTick(){
   const t=setTimeout(lnTick,1000);if(t&&t.unref)t.unref();LN.timer=t;
 }
 function lnBegin(text,state){
-  LN.on=true;LN.items=[];LN.open=false;LN.gx=false;LN.last='';LN.hold=false;LN.th='';
+  LN.on=true;LN.items=[];LN.open=false;LN.gx=false;LN.v=0;LN.d=-1;LN.fs=0;LN.last='';LN.hold=false;LN.th='';
   LN.text=text||'Message bhej raha hu';LN.state=state||'wait';LN.tw=LN.state==='wait'?Date.now():0;
   if(LN.timer)clearTimeout(LN.timer);
   const t=setTimeout(lnTick,1000);if(t&&t.unref)t.unref();LN.timer=t;
@@ -100,10 +100,19 @@ function lnEnd(){
   lnDraw();
 }
 const LN_ARR='<svg class="lna" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+// 1.60000.0: the line shows what happens NOW (waiting for the AI, or the running step's own words). The step list / detail opens under it.
+function lnNow(){
+  const cs=typeof tcLive==='function'?tcLive():[];
+  let last=null;for(let i=cs.length-1;i>=0;i--){if(cs[i].k!=='say'&&cs[i].k!=='think'){last=cs[i];break}}
+  const top=cs.length?cs[cs.length-1]:null;
+  if(last&&top===last&&(last.s==='run'||LN.state!=='wait'))return{t:last.w||last.l||last.n,st:LN.state};
+  return{t:lnShow(),st:LN.state};
+}
 function lnHtml(roll){
-  const n=LN.items.length,cl=typeof tcLiveH==='function'?tcLiveH():'',open=LN.open&&n>0&&!cl;
-  let h=(typeof cwOk==='function'&&cwOk()?'<div class="cwx" aria-hidden="true"></div>':'')+'<div class="lnl"><span class="lnd '+LN.state+'"></span><span class="lnt'+(roll?' rl':'')+'">'+esc(lnShow())+'</span>'+(n&&!cl?'<span class="lnk'+(open?' o':'')+'">'+LN_ARR+'</span>':'')+'</div>'+(LN.th?'<div class="lnth">'+esc(LN.th)+'</div>':'');
-  if(cl)h+=cl;
+  const cs=typeof tcLive==='function'&&typeof tlPanel==='function'?tcLive():[],nc=cs.length,n=LN.items.length;
+  const tl=nc>0,open=tl?LN.v>0:(LN.open&&n>0),now=lnNow();
+  let h=(typeof cwOk==='function'&&cwOk()?'<div class="cwx" aria-hidden="true"></div>':'')+'<div class="lnl" role="button" aria-expanded="'+(open?'true':'false')+'"><span class="lnd '+now.st+'"></span><span class="lnt'+(roll?' rl':'')+'">'+esc(now.t)+'</span>'+((tl||n)?'<span class="lnk'+(open?' o':'')+'">'+LN_ARR+'</span>':'')+'</div>'+(LN.th&&!(tl&&open)?'<div class="lnth">'+esc(LN.th)+'</div>':'');
+  if(tl){if(open)h+=tlPanel(cs,{v:LN.v,d:LN.d},{})}
   else if(open){
     h+='<div class="lnx">'+LN.items.slice(-8).map(x=>'<div class="lni"><span class="lnd s '+x[1]+'"></span>'+esc(x[0])+'</div>'+(x[2]?'<div class="lnr">'+esc(x[2])+'</div>':'')).join('')+'</div>';
   }
@@ -117,11 +126,22 @@ function lnDraw(){
   if(!ty)return;
   const roll=LN.last!==LN.text;LN.last=LN.text;
   const st0=c.scrollTop;
+  let ost=0,oat=true;
+  try{const ol=ty.querySelector('.tl');if(ol){ost=ol.scrollTop;oat=ol.scrollHeight-ost-ol.clientHeight<24}}catch(e){}
   ty.innerHTML=lnHtml(roll);
+  try{
+    const nl=ty.querySelector('.tl');
+    if(nl){
+      if(LN.fs){const sl=nl.querySelector('.tlr.sel');if(sl&&sl.scrollIntoView)sl.scrollIntoView({block:'nearest'});LN.fs=0}
+      else nl.scrollTop=oat?nl.scrollHeight:ost;
+    }
+  }catch(e){}
   chFollow(st0);
 }
 $('#chat').addEventListener('click',e=>{
   if(!e.target.closest||!e.target.closest('.lnl'))return;
-  if(!LN.on||!LN.items.length)return;
+  if(!LN.on)return;
+  if(typeof tcLive==='function'&&tcLive().length){LN.v=LN.v>0?0:1;LN.d=-1;LN.last=LN.text;lnDraw();return}
+  if(!LN.items.length)return;
   LN.open=!LN.open;LN.last=LN.text;lnDraw();
 });

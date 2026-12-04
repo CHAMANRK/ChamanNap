@@ -13,20 +13,23 @@ ok(ev("tcKind('termux_run')")==='term'&&ev("tcKind('edit_file')")==='file'&&ev("
 ok(ev("tcTarget('screen_type',{text:'my password 123'})")===''&&ev("tcTarget('send_sms',{contact:'Ammi',text:'hello'})")==='','target hides typed text and SMS');
 ok(ev("tcTarget('file_write',{path:'/sdcard/Chaman/a.txt',content:'SECRET'})")==='/sdcard/Chaman/a.txt','file target = path only, never content');
 ok(ev("tcTarget('open_url',{uri:'https://example.com/a/b?token=abc#x'})")==='example.com/a/b','open_url target drops scheme, query and hash');
-ok(ev("tcTarget('termux_run',{command:'ls -la\\nrm x'})")==='ls -la'&&ev("tcTarget('termux_run',{command:'x'.repeat(200)})").length<=70,'termux target = first line, max 70');
+ok(ev("tcTarget('termux_run',{command:'ls -la\\nrm x'})")==='ls -la'&&ev("tcTarget('termux_run',{command:'x'.repeat(200)})").length<=200,'termux target = first line, max 200');
 // begin / end / range
 ev("var st=['a'];var c=tcBegin(st,'termux_run',{command:'ls'});st.push('Termux: exit 0');st.push('line2');tcEnd(c,st,'termux_run',{command:'ls'},false,'r','Termux: exit 0')");
 ok(ev("st.cards.length===1&&st.cards[0].s==='ok'&&st.cards[0].i===1&&st.cards[0].j===3&&st.cards[0].nt.length===2&&st.cards[0].t0===0"),'card owns steps[1..3), state ok, t0 cleared');
-ev("var st2=[];for(var q=0;q<45;q++){tcBegin(st2,'file_read',{path:'/x'})}");
-ok(ev("st2.cards.length")===40,'max 40 cards per turn');
+ev("var st2=[];for(var q=0;q<65;q++){tcBegin(st2,'file_read',{path:'/x'})}");
+ok(ev("st2.cards.length")===60,'max 60 steps per turn');
 ok(ev("tcBegin(null,'x',{})")===null,'tcBegin without steps is safe');
 // history html
 ev("var m={steps:['a','Termux: exit 0','line2','extra note'],cards:[{n:'termux_run',k:'term',l:'Command',g:'ls',s:'ok',t:420,r:'ho gaya',nt:['Termux: exit 0','line2'],i:1,j:3},{n:'run_code',k:'term',l:'Code',g:'js',s:'run',t:0,r:'',nt:[],i:3,j:3}]}");
-const h=ev("cardsH(m)");
-ok(/class="tc ok"/.test(h)&&/class="tc fail"/.test(h)&&!/tc run/.test(h),'history: unfinished run card shows as fail');
+const h0=ev("cardsH(m,0)");
+ok(/class="tcsum tlsum fail"/.test(h0)&&/2 kaam/.test(h0)&&/1 fail/.test(h0)&&!/class="tlr/.test(h0),'history: collapsed = one summary row (2 kaam, 1 fail), no list');
+ev("m.gv=1");
+const h=ev("cardsH(m,0)");
+ok(/class="tlr k-term ok/.test(h)&&/class="tlr k-term fail/.test(h)&&!/tlr k-term run/.test(h),'history: unfinished run card shows as fail');
 ok(!/[^0-9]0ms/.test(h)&&/420ms/.test(h),'history: stalled card has no fake 0ms');
 ok(/class="steps">a<br>extra note</.test(h)||(/class="steps"/.test(h)&&/extra note/.test(h)&&!/Termux: exit 0<br>/.test(h.split('class="steps"')[1]||'')),'step lines no card owns are kept, owned ones not repeated');
-ok(!/<script/i.test(ev("cardsH({steps:[],cards:[{n:'x',k:'gear',l:'<script>x</script>',g:'<b>',s:'ok',t:1,r:'<i>',nt:['<img src=x>'],i:0,j:0}]})")),'card html is escaped');
+ok(!/<script/i.test(ev("cardsH({gv:2,gd:0,steps:[],cards:[{n:'x',k:'gear',l:'<script>x</script>',g:'<b>',s:'ok',t:1,r:'<i>',nt:['<img src=x>'],i:0,j:0}]},0)"))&&!/<script/i.test(ev("cardsH({gv:1,steps:[],cards:[{n:'x',k:'gear',l:'<script>x</script>',g:'<b>',s:'ok',t:1,r:'<i>',nt:['<img src=x>'],i:0,j:0}]},0)")),'list and detail html are escaped');
 // terminal html
 ev("var busy=false");
 const t1=ev("termH({cmd:'ls <x>',out:'a\\nerror: boom\\n[stderr]\\nwarning: w\\nzzz',code:1,state:'fail'},3)");
@@ -83,4 +86,60 @@ ok(!/<img/.test(dh)&&/a&lt;b&gt;\.js/.test(dh)&&/class="dfl d"/.test(dh)&&/class
 ok(/\+3/.test(ev("dfReviewH({cards:[{df:[{p:'a',a:2,d:0,h:[],om:0},{p:'b',a:1,d:1,h:[],om:0}]}]},4)"))&&/2 files badli/.test(ev("dfReviewH({cards:[{df:[{p:'a',a:2,d:0,h:[],om:0},{p:'b',a:1,d:1,h:[],om:0}]}]},4)"))&&/data-hi="4"/.test(ev("dfReviewH({cards:[{df:[{p:'a',a:2,d:0,h:[],om:0}]}]},4)")),'review bar: file count, total +/-, message index');
 ok(ev("dfReviewH({cards:[{n:'x'}]},1)")==='','review bar: none when no diff');
 ok(ev("dfUnified([{p:'a.js',k:'edit',a:1,d:1,h:[{h:'@@ -1,1 +1,1 @@',l:[['-',1,'old'],['+',1,'new']]}],om:0}])")==='--- a.js\n@@ -1,1 +1,1 @@\n-old\n+new\n','unified copy text');
+
+// ---- 1.60000.0 activity timeline
+ctx.logClean=s=>String(s==null?'':s).replace(/\b(gsk_|sk-|nvapi-|hf_|csk-)[A-Za-z0-9_-]{16,}/g,'[key]');   // same rule as log.js
+ev("var st3=[];var cs3=st3.cards=[]");
+ev("tcSay(st3,'  Pehle folder dekhta hu\\n\\n\\n\\nphir edit karunga  ');tcThink(st3,'sk-'+'a'.repeat(30)+' reasoning')");
+ok(ev("st3.cards.length")===2&&ev("st3.cards[0].k")==='say'&&ev("st3.cards[0].w")==='Pehle folder dekhta hu\n\nphir edit karunga','say step: kept in order, blank lines squeezed');
+ok(ev("st3.cards[1].k")==='think'&&/\[key\]/.test(ev("st3.cards[1].w"))&&!/sk-a/.test(ev("st3.cards[1].w")),'think step: keys redacted');
+ok(ev("tcKeep(st3.cards).length")===1&&ev("tcKeep(st3.cards)[0].k")==='say'&&ev("tcKeep([{k:'think'}])")===undefined,'tcKeep: reasoning is never saved to history');
+ev("tcSay(st3,'');tcSay(st3,'   ');tcSay(null,'x')");
+ok(ev("st3.cards.length")===2,'empty say / no steps = nothing recorded');
+ev("tcSay(st3,'x'.repeat(2000))");
+ok(ev("st3.cards[2].w.length")<=600,'say text capped (600)');
+// allow-list output
+ev("var st4=[];var c4=tcBegin(st4,'file_read',{path:'/sdcard/a.json'},'file padh raha hu');tcEnd(c4,st4,'file_read',{path:'/sdcard/a.json'},false,'{\"a\":1,\"b\":[1,2]}','ok')");
+ok(ev("st4.cards[0].o")==='{"a":1,"b":[1,2]}','file_read output kept for the card');
+ev("var c5=tcBegin(st4,'screen_read',{},'');tcEnd(c5,st4,'screen_read',{},false,'OTP 123456 password','ok');var c6=tcBegin(st4,'read_sms',{},'');tcEnd(c6,st4,'read_sms',{},false,'SMS body','ok');var c7=tcBegin(st4,'memory_read',{},'');tcEnd(c7,st4,'memory_read',{},false,'secret memory','ok')");
+ok(ev("st4.cards[1].o===undefined&&st4.cards[2].o===undefined&&st4.cards[3].o===undefined"),'screen / SMS / memory output is never stored');
+ev("var st5=[];var c8=tcBegin(st5,'file_read',{path:'/x'},'');tcEnd(c8,st5,'file_read',{path:'/x'},false,'z'.repeat(5000),'ok')");
+ok(ev("st5.cards[0].o.length")<=1600&&/char aur/.test(ev("st5.cards[0].o")),'output capped (1500) with a marker');
+ev("var st6=[];for(var q=0;q<12;q++){var cc=tcBegin(st6,'file_read',{path:'/x'},'');tcEnd(cc,st6,'file_read',{path:'/x'},false,'y'.repeat(1500),'ok')}");
+ok(ev("st6.cards.reduce((n,c)=>n+(c.o?c.o.length:0),0)")<=10100,'output total per turn capped (10000)');
+// viewer
+ok(ev("tcAnsi('\\u001b[31mred\\u001b[0m ok')")==='red ok','ANSI colour codes are removed');
+const oj=ev("outH('{\"a\":1,\"b\":[1,2]}','/x/a.json')");
+ok(/class="trm ok"/.test(oj)&&/json/.test(oj)&&/\n  /.test(oj)&&/cpx/.test(oj),'output viewer: json pretty + copy');
+ok(/Poora dikhao \(30 lines\)/.test(ev("outH(Array.from({length:30},(_,i)=>'l'+i).join('\\n'),'')")),'output viewer: long output = show all');
+ok(!/le">/.test(ev("outH('error is just a word','/x/a.txt')")),'output viewer: never colours plain output red');
+ok(ev("outLang('/a/b.py')")==='python'&&ev("outLang('/a/b')")===''&&ev("outLang('x.json')")==='json','outLang by extension');
+// terminal output belongs to the card; the chat message hides and drops its copy
+ev("var st7=[];var c9=tcBegin(st7,'termux_run',{command:'ls'},'folder dekh raha hu');var tmm={role:'assistant',local:1,content:'x',term:{cmd:'ls',state:'run',t0:1}};tcTermSync(tmm)");
+ok(ev("tmm.hc")===1&&ev("c9.term.state")==='run','terminal: message hidden, card has the terminal (running)');
+ev("tmm.term={cmd:'ls',out:'a\\nb',code:0,state:'ok'};tcTermSync(tmm);tcEnd(c9,st7,'termux_run',{command:'ls'},false,'r','Termux: exit 0')");
+ok(ev("c9.term.out")==='a\nb'&&ev("tmm.term")===undefined&&ev("tmm.content")==='x','terminal: card keeps output, chat message drops its copy (content stays for the AI)');
+ev("var st8=[];var c10=tcBegin(st8,'termux_run',{command:'ls'},'');var tm8={term:{cmd:'ls',out:'q'.repeat(5000),code:0,state:'ok'}};tcTermSync(tm8)");
+ok(ev("c10.term.out.length")<=3100&&/char aur/.test(ev("c10.term.out")),'terminal output on the card is capped (3000)');
+ev("TC_CUR=null;var tm9={term:{cmd:'ls',state:'ok'}};tcTermSync(tm9)");
+ok(ev("tm9.hc")===undefined,'no running tool = message stays visible (slash commands etc.)');
+// list + detail
+ev("var cs=[{n:'say',k:'say',s:'ok',w:'Pehle dekhta hu',t:0,nt:[],i:0,j:0},{n:'termux_run',k:'term',l:'Command',w:'git status dekh raha hu',g:'git status',s:'ok',t:900,r:'ho gaya',nt:['Termux: exit 0'],i:0,j:1,fc:'cd x && git status',term:{cmd:'git status',out:'clean',code:0,state:'ok'}},{n:'edit_file',k:'file',l:'File edit',w:'a.js theek kar raha hu',g:'a.js',s:'ok',t:50,r:'ho gaya',nt:[],i:1,j:1,df:[{p:'a.js',k:'edit',a:1,d:1,h:[{h:'@@ -1,1 +1,1 @@',l:[['-',1,'old'],['+',1,'new']]}],om:0}]},{n:'file_read',k:'file',l:'File padh',w:'b.txt padh raha hu',g:'b.txt',s:'fail',t:5,r:'fail',nt:[],i:1,j:1}]");
+const L1=ev("tlPanel(cs,{v:1,d:-1},{hi:3})");
+ok((L1.match(/class="tlr /g)||[]).length===4&&/Pehle dekhta hu/.test(L1)&&/git status dekh raha hu/.test(L1)&&/data-ci="3"/.test(L1),'list: one row per step (say + 3 tools), the AI\'s words as the row text');
+ok(/class="tlr k-say ok"/.test(L1)&&!/class="tlr k-say ok dt"/.test(L1)&&/ dt"/.test(L1),'list: short say row has no detail arrow, tool rows do');
+ok(/class="rvb"|class="rvb /.test(L1)&&/data-hi="3"/.test(L1)&&/1 file badli/.test(L1),'list: diff review bar sits under the list');
+const TD1=ev("tlPanel(cs,{v:2,d:1},{})");
+ok(/class="tlb /.test(TD1)&&/git status dekh raha hu/.test(TD1)&&/class="trm ok"/.test(TD1)&&/class="trc cpx"/.test(TD1)&&!/class="tlr/.test(TD1),'detail: back row + the terminal (list is gone)');
+const TD2=ev("tlPanel(cs,{v:2,d:2},{})");
+ok(/Badlav/.test(TD2)&&/class="dff"/.test(TD2)&&/new/.test(TD2),'detail: diff of the step');
+const TD3=ev("tlPanel(cs,{v:2,d:3},{})");
+ok(/Error/.test(TD3)&&/tcr bad/.test(TD3),'detail: failed step shows an Error block');
+ok(!/Result/.test(TD1)&&/Command/.test(ev("tlBody({n:'x',k:'term',s:'ok',fc:'ls -la',r:'ho gaya',nt:[]})")),'detail: command shown when no terminal object; redundant "ho gaya" hidden');
+ok(/Pura text|lamba/.test(ev("tlBody({n:'say',k:'say',w:'Pura text\\nlamba',s:'ok'})"))&&ev("tlHas({k:'say',w:'x'.repeat(200)})")===true&&ev("tlHas({k:'say',w:'chhota'})")===false,'say detail: full text, only when the row text is long');
+ok(/Chal raha hai/.test(ev("tlBody({n:'x',k:'gear',s:'run',nt:[]})")),'detail of a running step says so');
+ok(!/tlr k-think/.test(ev("cardsH({gv:1,steps:[],cards:[{n:'think',k:'think',w:'secret',s:'ok',nt:[],i:0,j:0},{n:'x',k:'gear',l:'x',s:'ok',t:1,nt:[],i:0,j:0}]},0)")),'history never shows reasoning even if one slipped in');
+const th=ev("tlPanel([{n:'think',k:'think',w:'soch raha hu',s:'ok',nt:[],i:0,j:0}],{v:1,d:-1},{})");
+ok(/class="tlr k-think/.test(th),'live list shows reasoning rows');
+ok(/data-hi=""/.test(ev("tlPanel([{n:'e',k:'file',s:'ok',nt:[],df:[{p:'a',a:1,d:0,h:[],om:0}],i:0,j:0}],{v:1,d:-1},{})")),'live review bar has no message index (opens live diffs)');
 console.log(fail?'FAILED '+fail:'ALL PASS '+pass);process.exit(fail?1:0);
