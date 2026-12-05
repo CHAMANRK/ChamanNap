@@ -238,10 +238,18 @@ function actH(cs,m,hi){
   const v=m.gv|0,open=v>0;
   return'<div class="act'+(open?' open':'')+'" data-hi="'+hi+'">'+tlSumH(cs,open)+(open?tlPanel(cs,{v:v,d:m.gd==null?-1:m.gd},{hi:hi}):'')+'</div>';
 }
-// finished message: the activity block, then any step lines no card owns (rare app notes)
+// 1.60000.1: AI's in-between text ('say') is a real message, not a tool card — it was hidden behind the "N kaam" tap before.
+// It now shows as plain text, always visible, the same way the final answer does. The tool-card timeline (collapsible) keeps only real tool cards.
+const tcTools=cs=>cs.filter(c=>c.k!=='say');
+const tcSays=cs=>cs.filter(c=>c.k==='say');
+function sayH(cs){
+  return tcSays(cs).map(c=>'<div class="aisay">'+(typeof fmt==='function'?fmt(c.w):esc(c.w))+'</div>').join('');
+}
+// finished message: the activity block (tool cards only), the AI's in-between text, then any step lines no card owns (rare app notes)
 function cardsH(m,hi){
-  const cs=tcHist(m);
-  let h=cs.length?actH(cs,m,hi):'';
+  const cs=tcHist(m),tools=tcTools(cs);
+  let h=tools.length?actH(tools,m,hi):'';
+  h+=sayH(cs);
   const own={};cs.forEach(c=>{for(let i=c.i;i<(c.j==null?c.i:c.j);i++)own[i]=1});
   const ex=(m.steps||[]).filter((s,i)=>!own[i]).slice(-6);
   if(ex.length)h+='<div class="steps">'+ex.map(esc).join('<br>')+'</div>';
@@ -250,7 +258,7 @@ function cardsH(m,hi){
 function actRedraw(el){
   try{
     const m=H[+el.getAttribute('data-hi')];if(!m)return;
-    const t=document.createElement('div');t.innerHTML=actH(tcHist(m),m,+el.getAttribute('data-hi'));
+    const t=document.createElement('div');t.innerHTML=actH(tcTools(tcHist(m)),m,+el.getAttribute('data-hi'));
     const n=t.firstChild;if(!n||!el.parentNode)return;
     el.parentNode.replaceChild(n,el);
     const s=n.querySelector('.tlr.sel');if(s&&s.scrollIntoView)s.scrollIntoView({block:'nearest'});

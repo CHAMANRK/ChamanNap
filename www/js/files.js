@@ -117,7 +117,7 @@ async function fileTool(name,a,note,fl){
       if(typeof tcDiff==='function'&&!fMem(p)){try{tcDiff('file_write',r.created||!old.exists?dfNew(fRel(r.path),content):prevT!=null?dfFile(fRel(r.path),'write',prevT,content):{p:fRel(r.path),k:'write',a:0,d:0,h:[],om:0,na:1})}catch(e){}}
       if(r.created)(FILE_TURN.c=FILE_TURN.c||{})[p]=1;
       fTouched(p);
-      fSay('Likha: `'+fRel(r.path)+'`\n'+r.lines+' lines, '+kb(r.newBytes)+(r.created?' (nayi file)':r.backed?' (purani copy backup/ me)':''),'file_write '+fRel(r.path)+' ('+r.lines+' lines)');
+      // 1.60000.1: the colored diff card (tcDiff above) already shows this to Najeef; the old plain "Files" message was a duplicate (uncolored, overlapping).
       return note('File likhi: '+fRel(r.path)+' ('+r.lines+' lines)')+'\nOK | '+r.lines+' lines | '+r.newBytes+' bytes | '+(r.created?'nayi file':'overwrite, purani copy backup/ me'+(r.backed?'':' (khaali thi, copy nahi))'))+'. Check karna ho to file_read.';
     }
     if(name==='edit_file'){
@@ -136,7 +136,7 @@ async function fileTool(name,a,note,fl){
       const r=await NF('edit',{path:p,edits:ed,replaceAll:!!a.replace_all});
       if(typeof tcDiff==='function'&&!fMem(p)){try{tcDiff('edit_file',dfEdit(fRel(r.path),ed,r))}catch(e){}}
       fTouched(p);
-      fSay(fDiff(p,ed,r),'edit_file '+fRel(r.path)+' ('+r.changes+' change)');
+      // 1.60000.1: the colored diff card (tcDiff above) already shows this to Najeef; the old plain "Files" message was a duplicate (uncolored, overlapping).
       return note('File edit: '+fRel(r.path)+' ('+r.changes+' change)')+'\nOK | '+r.changes+' change | lines '+(r.lines||[]).join(', ')+' | '+r.oldBytes+' -> '+r.newBytes+' bytes | '+r.totalLines+' lines | purani copy backup/ me\nAFTER (line| text):\n'+r.snippet;
     }
     if(name==='file_mkdir'){

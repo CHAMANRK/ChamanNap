@@ -17,13 +17,16 @@ ok(/class="lnl"/.test(h)&&/Message bhej raha hu/.test(h)&&!/class="tl"/.test(h)&
 ev("tcSay(TURN.steps,'Pehle folder dekhta hu');var c1=tcBegin(TURN.steps,'termux_run',{command:'ls'},'folder dekh raha hu');var it=lnStep('termux_run',{command:'ls'})");
 h=ev("lnHtml(false)");
 ok(/folder dekh raha hu/.test(h)&&/class="lnk/.test(h)&&!/class="tl"/.test(h),'tool running: line = the AI\'s own why, arrow appears, list closed');
+// 1.60000.1: the AI's in-between text is a real message now (always visible), not a row the list hides until tapped
+ok(/class="aisay"/.test(h)&&/Pehle folder dekhta hu/.test(h),'list closed: the AI text between calls already shows, no tap needed');
 ev("LN.v=1");h=ev("lnHtml(false)");
-ok(/class="tl"/.test(h)&&/Pehle folder dekhta hu/.test(h)&&/class="tlr k-say/.test(h)&&/class="tlr k-term run/.test(h),'list open: the AI text between calls is a row (it no longer vanishes)');
+ok(/class="tl"/.test(h)&&/class="tlr k-term run/.test(h)&&!/class="tlr k-say/.test(h),'list open: only tool cards are rows, the AI text is not one of them');
+ok(/class="aisay"/.test(h)&&/Pehle folder dekhta hu/.test(h),'list open: the AI text still shows above/outside the list');
 ev("tcEnd(c1,TURN.steps,'termux_run',{command:'ls'},false,'r','Termux: exit 0');lnStepEnd(it,'termux_run',{command:'ls'},false,'r','Termux: exit 0')");
 ev("lnSet('DeepSeek se jawab ka wait','wait')");
 h=ev("lnHtml(false)");
 ok(/DeepSeek se jawab ka wait/.test(h)&&/class="tlr k-term ok/.test(h),'waiting again: line = wait text, finished step stays in the list');
-ev("LN.v=2;LN.d=1");h=ev("lnHtml(false)");
+ev("LN.v=2;LN.d=0");h=ev("lnHtml(false)");
 ok(/class="tlb /.test(h)&&!/class="tl"/.test(h)&&/class="lnl"/.test(h),'detail open: line stays on top, list replaced by the detail');
 ev("LN.th='soch raha hu';LN.v=0");h=ev("lnHtml(false)");
 ok(/class="lnth"/.test(h)&&/soch raha hu/.test(h),'closed: thinking shows under the line');

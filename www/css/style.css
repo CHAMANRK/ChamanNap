@@ -15,6 +15,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .ai{width:100%;padding:2px;background:none;border:0;font-size:15px;line-height:1.6}
 .me{width:80%;align-self:flex-end;background:var(--user);border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);border-radius:16px 16px 4px 16px;font-size:15px;line-height:1.5}
 .by{display:block;font-size:12px;color:var(--muted);margin-top:6px;white-space:normal}
+.aisay{margin-top:8px}
 .err{color:var(--danger)}
 .code{background:var(--code);border:1px solid var(--border);border-radius:12px;overflow:hidden;margin:8px 0;white-space:normal}
 .cbar{display:flex;justify-content:flex-end;padding:2px 4px;border-bottom:1px solid var(--border)}

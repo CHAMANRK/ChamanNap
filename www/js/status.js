@@ -109,10 +109,10 @@ function lnNow(){
   return{t:lnShow(),st:LN.state};
 }
 function lnHtml(roll){
-  const cs=typeof tcLive==='function'&&typeof tlPanel==='function'?tcLive():[],nc=cs.length,n=LN.items.length;
+  const csAll=typeof tcLive==='function'&&typeof tlPanel==='function'?tcLive():[],cs=typeof tcTools==='function'?tcTools(csAll):csAll,nc=csAll.length,n=LN.items.length;
   const tl=nc>0,open=tl?LN.v>0:(LN.open&&n>0),now=lnNow();
-  let h=(typeof cwOk==='function'&&cwOk()?'<div class="cwx" aria-hidden="true"></div>':'')+'<div class="lnl" role="button" aria-expanded="'+(open?'true':'false')+'"><span class="lnd '+now.st+'"></span><span class="lnt'+(roll?' rl':'')+'">'+esc(now.t)+'</span>'+((tl||n)?'<span class="lnk'+(open?' o':'')+'">'+LN_ARR+'</span>':'')+'</div>'+(LN.th&&!(tl&&open)?'<div class="lnth">'+esc(LN.th)+'</div>':'');
-  if(tl){if(open)h+=tlPanel(cs,{v:LN.v,d:LN.d},{})}
+  let h=(typeof cwOk==='function'&&cwOk()?'<div class="cwx" aria-hidden="true"></div>':'')+'<div class="lnl" role="button" aria-expanded="'+(open?'true':'false')+'"><span class="lnd '+now.st+'"></span><span class="lnt'+(roll?' rl':'')+'">'+esc(now.t)+'</span>'+((tl||n)?'<span class="lnk'+(open?' o':'')+'">'+LN_ARR+'</span>':'')+'</div>'+(LN.th&&!(tl&&open)?'<div class="lnth">'+esc(LN.th)+'</div>':'')+(typeof sayH==='function'?sayH(csAll):'');
+  if(tl){if(cs.length&&open)h+=tlPanel(cs,{v:LN.v,d:LN.d},{})}
   else if(open){
     h+='<div class="lnx">'+LN.items.slice(-8).map(x=>'<div class="lni"><span class="lnd s '+x[1]+'"></span>'+esc(x[0])+'</div>'+(x[2]?'<div class="lnr">'+esc(x[2])+'</div>':'')).join('')+'</div>';
   }
