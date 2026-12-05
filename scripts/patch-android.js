@@ -206,11 +206,12 @@ dependencies {
   const ap = path.join(root, 'android/app/build.gradle');
   let g = fs.readFileSync(ap, 'utf8');
   if (!g.includes('chaman-llm')) {
+    // 0.10.+ : litertlm 0.20.1 has Java 25 class files (major 69), AGP 8.7 D8 stops at 'Unsupported class file major version 69'. 0.10.0 is class version 65 (Java 21), which D8 reads.
     // the LiteRT-LM library may be built with a newer Kotlin than the plugin we pin (1.9.25): do not stop on the metadata version
     if (!/kotlinOptions\s*\{\s*jvmTarget\s*=\s*'(\d+)'\s*\}/.test(g)) throw new Error('app/build.gradle: kotlinOptions line (chaman-face) not found');
     g = g.replace(/kotlinOptions\s*\{\s*jvmTarget\s*=\s*'(\d+)'\s*\}/, "kotlinOptions { jvmTarget = '$1'; freeCompilerArgs += ['-Xskip-metadata-version-check'] } // chaman-llm\n    packaging { jniLibs { pickFirsts += ['**/libc++_shared.so'] } } // chaman-llm: ONNX Runtime and LiteRT-LM both may ship it");
     if (!/\ndependencies\s*\{/.test(g)) throw new Error('app/build.gradle: dependencies block not found');
-    g = g.replace(/\ndependencies\s*\{/, "\ndependencies {\n    // chaman-llm\n    implementation 'com.google.ai.edge.litertlm:litertlm-android:latest.release'");
+    g = g.replace(/\ndependencies\s*\{/, "\ndependencies {\n    // chaman-llm\n    implementation 'com.google.ai.edge.litertlm:litertlm-android:0.10.+'");
     fs.writeFileSync(ap, g);
   }
   const mp4 = path.join(root, 'android/app/src/main/AndroidManifest.xml');
