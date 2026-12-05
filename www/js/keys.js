@@ -1,4 +1,5 @@
 const PROV=['deepseek','groq','cerebras','openrouter','nvidia','mistral'];
+const pvAll=()=>PROV.concat(P.filter(p=>p.cu).map(p=>p.id));   // 1.63000.0: custom providers too
 let kiMode='first';
 function kind(label){
   const l=(label||'').toLowerCase();
@@ -7,6 +8,7 @@ function kind(label){
   if(l.includes('eleven'))return'eleven';
   if(l.includes('chaman'))return'chkey';
   if(l.includes('nvapi'))return'nvidia';
+  for(const p of P)if(p.cu&&p.name.length>=3&&l.includes(p.name.toLowerCase()))return p.id;
   for(const p of PROV)if(l.includes(p))return p;
   return'';
 }
@@ -28,7 +30,7 @@ function addKV(o,k,v){
   if(k==='hf'){o.ch.hf=v;return}
   if(k==='chkey'){o.ch.key=v;return}
   if(k==='eleven'){if(v.length>=16)(o.el=o.el||[]).push(v);else o.skip++;return}
-  if(PROV.includes(k)&&v.length>=8){(o.keys[k]=o.keys[k]||[]).push(v);return}
+  if(pvAll().includes(k)&&v.length>=8){(o.keys[k]=o.keys[k]||[]).push(v);return}
   o.skip++;
 }
 function feed(o,label,val){
@@ -58,14 +60,14 @@ function parseKeys(text){
 }
 function sumr(o){
   const a=[];
-  PROV.forEach(id=>{const n=(o.keys[id]||[]).length;if(n)a.push(P.find(p=>p.id===id).name.replace(' (optional)','')+': '+n+(n>1?' keys':' key'))});
+  pvAll().forEach(id=>{const n=(o.keys[id]||[]).length;if(n)a.push(P.find(p=>p.id===id).name.replace(' (optional)','')+': '+n+(n>1?' keys':' key'))});
   if(o.el&&o.el.length)a.push('ElevenLabs: '+o.el.length+(o.el.length>1?' keys':' key'));
   if(o.ch.key)a.push('Chaman key');if(o.ch.hf)a.push('HF token');if(o.ch.url)a.push('Space URL');
   return a;
 }
 const mergeKeys=(old,add)=>{const set=[];(String(old||'').split(/[\s,]+/).filter(Boolean).concat(add)).forEach(k=>{if(set.indexOf(k)<0)set.push(k)});return set.join(', ')};
 function applyKeys(o){
-  PROV.forEach(id=>{if(o.keys[id])S.keys[id]=mergeKeys(S.keys[id],o.keys[id])});
+  pvAll().forEach(id=>{if(o.keys[id])S.keys[id]=mergeKeys(S.keys[id],o.keys[id])});
   if(o.el&&o.el.length)S.vc=Object.assign({},typeof vcCfg==='function'?vcCfg():{},S.vc||{},{keys:mergeKeys((S.vc||{}).keys,o.el)});
   Object.assign(S.ch,o.ch);S.ptr={};sv('nap_s',S);
 }
@@ -88,7 +90,7 @@ $('#ki').onchange=async e=>{
   if(kiMode==='sheet'){
     const msg=$('#imsg');if(!msg)return;
     if(!a.length){msg.textContent='Is file me koi key nahi mili.';return}
-    PROV.forEach(id=>{const ta=$('#k_'+id);if(ta&&o.keys[id])ta.value=mergeKeys(ta.value,o.keys[id])});
+    pvAll().forEach(id=>{const ta=$('#k_'+id);if(ta&&o.keys[id])ta.value=mergeKeys(ta.value,o.keys[id])});
     if(o.el&&o.el.length){const ta=$('#vc_keys');if(ta)ta.value=mergeKeys(ta.value,o.el)}
     if(o.ch.url)$('#c_url').value=o.ch.url;
     if(o.ch.key)$('#c_key').value=o.ch.key;

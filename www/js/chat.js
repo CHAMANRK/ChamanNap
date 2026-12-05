@@ -103,11 +103,12 @@ async function ask(){
 }
 function setProv(v){
   v=(v||'').toLowerCase();const ids=['auto'].concat(P.map(p=>p.id));
+  const nm=id=>{const p=P.find(x=>x.id===id);return p&&p.cu?p.name:id},names=ids.map(nm);   // custom providers are picked by their name
   const say=c=>H.push({role:'assistant',content:c,by:'App',info:1});
-  if(!v)say('Abhi provider: '+provName(S.prov)+'\nOptions: '+ids.join(', ')+'\nBadalne ke liye: /provider groq');
+  if(!v)say('Abhi provider: '+provName(S.prov)+'\nOptions: '+names.join(', ')+'\nBadalne ke liye: /provider groq');
   else{
-    const id=ids.includes(v)?v:ids.find(x=>x.startsWith(v));
-    if(!id)say('"'+v+'" provider nahi mila. Options: '+ids.join(', '));
+    const id=ids.find(x=>x===v||nm(x).toLowerCase()===v)||ids.find(x=>x.startsWith(v)||nm(x).toLowerCase().startsWith(v));
+    if(!id)say('"'+v+'" provider nahi mila. Options: '+names.join(', '));
     else{S.prov=id;sv('nap_s',S);syncProv();say('Provider ab: '+provName(id))}
   }
   persist();render();

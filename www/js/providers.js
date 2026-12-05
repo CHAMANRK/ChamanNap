@@ -8,7 +8,7 @@ const keysOf=id=>(S.keys[id]||'').split(/[\s,]+/).filter(Boolean);
 // what the normal request returned, so the agent loop does not know the difference. No native plugin (browser, old app) or Settings off = normal fetch.
 const STREAM_IDS=['deepseek','groq','nvidia'];
 var STR={ok:true};
-const streamOn=(p,opt)=>S.stream!==false&&STR.ok&&!(opt&&opt.nostream)&&STREAM_IDS.indexOf(p.id)>=0;
+const streamOn=(p,opt)=>S.stream!==false&&STR.ok&&!(opt&&opt.nostream)&&(STREAM_IDS.indexOf(p.id)>=0||!!(p.cu&&p.st));   // 1.63000.0: a custom provider streams only when its own Streaming switch is On
 const sfBegin=()=>{try{if(typeof stlBegin==='function')stlBegin();if(typeof vqBegin==='function')vqBegin()}catch(e){}};
 const sfText=d=>{try{if(!TURN||TURN.stop)return;   // no running turn (it ended or was stopped): late text is dropped
   if(typeof stlText==='function')stlText(d);if(typeof vqText==='function')vqText(d)}catch(e){}};
@@ -144,4 +144,67 @@ function provOrder(){
   const ORD=['deepseek','groq','nvidia','cerebras','openrouter','mistral'],rk=p=>{const i=ORD.indexOf(p.id);return i<0?99:i};
   const base=P.filter(p=>!p.g).sort((a,b)=>rk(a)-rk(b)),sel=P.find(p=>p.id===S.prov);
   return sel?[sel].concat(base.filter(p=>p!==sel)):base;
+}
+
+// ---- 1.63000.0: custom providers. S.cp = [{id,name,url,model,stream}] (max 5), keys in S.keys[id] like every provider.
+// They live in P (flag cu:1) so the order, chip, /provider, vision list and the phone's AI schedules all see them with no special case.
+// OpenAI chat-completions format only, Authorization: Bearer <key>, https only (the native stream + notification AI refuse http).
+const CP_MAX=5;
+const cpUrlOk=u=>/^https:\/\/[^\s\/]+[^\s]*$/i.test(String(u||'').trim());
+function cpSync(){
+  for(let i=P.length-1;i>=0;i--)if(P[i].cu)P.splice(i,1);
+  (Array.isArray(S.cp)?S.cp:[]).slice(0,CP_MAX).forEach(c=>{
+    if(c&&c.id&&c.name&&cpUrlOk(c.url)&&c.model)P.push({id:String(c.id),name:String(c.name),url:String(c.url).trim(),model:String(c.model),cu:1,st:!!c.stream});
+  });
+}
+cpSync();
+// One real small call with the typed values (nothing is saved). Returns {ok,t}.
+async function cpTest(c,keysStr){
+  const u=String(c.url||'').trim(),m=String(c.model||'').trim(),k=String(keysStr||'').split(/[\s,]+/).filter(Boolean)[0];
+  if(!cpUrlOk(u))return{ok:false,t:'URL https:// se shuru honi chahiye.'};
+  if(!m)return{ok:false,t:'Model ka naam likho.'};
+  if(!k)return{ok:false,t:'Pehle key daalo.'};
+  const body={model:m,messages:[{role:'user',content:'Reply with just the number: 2+2'}],max_tokens:200},t0=Date.now();
+  const sec=()=>((Date.now()-t0)/1000).toFixed(1)+'s',hd={'Content-Type':'application/json','Authorization':'Bearer '+k};
+  let st=0,txt='',bd='',via='';
+  if(c.stream&&STR.ok){
+    body.stream=true;
+    let o=null;
+    try{o=await NPx('Stream','open',{url:u,headers:hd,body:JSON.stringify(body),connectMs:20000,readMs:45000})}catch(e){if(e&&e.code==='NET')return{ok:false,t:'Network error: '+errMsg(e)};o=null}
+    if(o&&typeof o.status==='number'){
+      via='stream';st=o.status;
+      if(st!==200)bd=String(o.body||'');
+      else{
+        try{
+          for(;;){
+            if(Date.now()-t0>60000)throw new Error('timeout');
+            const pr=await NPx('Stream','poll',{id:o.id,wait:250});
+            for(const ln of(pr&&pr.lines)||[]){
+              if(ln==='[DONE]')continue;let j;try{j=JSON.parse(ln)}catch(e){continue}
+              if(j.error&&!j.choices)throw new Error(String(j.error.message||j.error).slice(0,120));
+              const d=j.choices&&j.choices[0]&&j.choices[0].delta;if(d&&d.content)txt+=d.content;
+            }
+            if(pr&&pr.done){if(pr.err&&!txt)throw new Error('stream toot gaya: '+pr.err);break}
+          }
+        }catch(e){NPx('Stream','close',{id:o.id}).catch(()=>{});return{ok:false,t:'Stream fail ('+sec()+'): '+errMsg(e).split(k).join('***')}}
+        NPx('Stream','close',{id:o.id}).catch(()=>{});
+      }
+    }
+  }
+  if(!via){
+    delete body.stream;via='normal';
+    try{
+      const r=await T(fetch(u,{method:'POST',headers:hd,body:JSON.stringify(body)}),30000);
+      st=r.status;
+      if(!r.ok){try{bd=await r.text()}catch(e){}}
+      else{const j=await r.json();const mm=j.choices&&j.choices[0]&&j.choices[0].message;txt=(mm&&mm.content)||'';if(!txt&&mm&&mm.reasoning_content)txt='(sirf reasoning aayi, max_tokens chhota tha)'}
+    }catch(e){return{ok:false,t:'Call fail ('+sec()+'): '+errMsg(e).split(k).join('***')}}
+  }
+  if(st!==200){
+    const why=st===401||st===403?' - key galat ya permission nahi':st===404?' - URL ya model galat':st===429?' - limit/rate':'';
+    return{ok:false,t:'HTTP '+st+why+' ('+sec()+'): '+String(bd).replace(/\s+/g,' ').split(k).join('***').slice(0,160)}
+  }
+  txt=String(txt).replace(/\s+/g,' ').trim();
+  if(!txt)return{ok:false,t:'HTTP 200 ('+sec()+') par jawab khali aaya.'+(via==='stream'?' Shayad ye server stream nahi karta: Streaming Off karke dobara test karo.':'')};
+  return{ok:true,t:'OK, chal raha hai ('+via+', '+sec()+'). Jawab: '+txt.slice(0,80)};
 }

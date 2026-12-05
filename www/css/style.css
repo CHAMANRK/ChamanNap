@@ -675,3 +675,4 @@ html.vlive .cwc{z-index:9}
 .tlsp{flex:1}
 .tlp>.rvb{margin:6px 0 0}
 @media(prefers-reduced-motion:reduce){.tlr,.tlb{transition:none}}
+.cpr{border:1px solid var(--border);border-radius:12px;padding:4px 12px 12px;margin-top:12px;background:var(--card)}
