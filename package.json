@@ -1,6 +1,6 @@
 {
   "name": "chaman-nap",
-  "version": "1.61000.1",
+  "version": "1.62000.0",
   "private": true,
   "dependencies": {
     "@capacitor/android": "^7.0.0",
