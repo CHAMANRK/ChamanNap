@@ -18,7 +18,14 @@ function llToolsSys(){
    +"- open_intent, args {\"name\":\"<intent name>\",\"params\":{...}}: alarm, timer, calendar, settings pages, camera, maps, web search and similar jobs. Intent names (params): "+ints+"\n"
    +"- call, args {\"contact\":\"saved name or number\"}: start a phone call. Najeef confirms on a card first.\n"
    +"- send_sms, args {\"contact\":\"saved name or number\",\"text\":\"message\"}: send an SMS. Najeef confirms on a card first.\n"
-   +"Rules: one tool per reply. If he asks for two jobs, do the first one now and the next one after the [app] result. Use only these tool names. If no tool fits, say so in one line. Copy contact names, numbers and message text exactly as he wrote them; never invent them. After a tool result, say in one short line what happened (for call and SMS: the confirm card is shown, nothing is sent yet). For normal chat and questions answer in plain text and never write TOOL.";
+   +"Rules: one tool per reply. If he asks for two jobs, do the first one now and the next one after the [app] result. Use only these tool names. Before you say no tool fits, check the open_intent list: Wi-Fi, Bluetooth, battery, location and other settings pages, alarm, timer, calendar, camera, maps, web search, music and Play Store are all open_intent. Only if nothing in the list fits, say so in one line. Copy contact names, numbers and message text exactly as he wrote them; never invent them. If a send_sms text is missing, ask him in plain text what to write and use no tool. After a tool result, say in one short line what happened (for call and SMS: the confirm card is shown, nothing is sent yet; for settings pages: the page is opened, not changed). For normal chat and questions answer in plain text and never write TOOL.\n"
+   +"Examples:\n"
+   +"\"Wifi on kardo\" -> TOOL {\"name\":\"open_intent\",\"args\":{\"name\":\"wifi_settings\"}}\n"
+   +"\"YouTube me latest song search karo\" -> TOOL {\"name\":\"open_intent\",\"args\":{\"name\":\"web_search\",\"params\":{\"query\":\"latest song youtube\"}}}\n"
+   +"\"subah 6 baje alarm laga do\" -> TOOL {\"name\":\"open_intent\",\"args\":{\"name\":\"alarm_set\",\"params\":{\"hour\":6,\"minutes\":0}}}\n"
+   +"\"Rahul ko call karo\" -> TOOL {\"name\":\"call\",\"args\":{\"contact\":\"Rahul\"}}\n"
+   +"\"Rahul ko SMS bhejo kal milte hain\" -> TOOL {\"name\":\"send_sms\",\"args\":{\"contact\":\"Rahul\",\"text\":\"kal milte hain\"}}\n"
+   +"\"Rahul ko SMS bhejo\" (no text) -> plain text: Kya likhna hai?";
 }
 // Finds the first balanced {...} after TOOL (string aware), so text after the JSON does not break parsing.
 function llJsonAfter(t){
@@ -46,6 +53,7 @@ function llParseTool(t){
   }
   if((nm==='call'||nm==='send_sms')&&!String(a.contact||'').trim())return{err:nm+' ko args.contact chahiye'};
   if(nm==='send_sms'&&!String(a.text||'').trim())return{err:'send_sms ko args.text chahiye'};
+  if(nm==='send_sms'&&/^\s*(message|msg|sms|text|sms text|your message|message likho|text here)\s*[.!]?\s*$/i.test(String(a.text)))return{err:'send_sms ka text bana hua lagta hai. Najeef ne jo likhwaya wahi text do; na diya ho to seedha plain text me poochho: Kya likhna hai?'};
   return{name:nm,args:a};
 }
 const llHist=msgs=>msgs.filter(m=>m.role==='user'||m.role==='assistant').slice(-6).map(m=>({role:m.role,content:String(m.content||'').slice(0,3000)}));

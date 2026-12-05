@@ -94,7 +94,7 @@ const resetL=()=>{calls.length=0;n=0;STREAMS=[];EV=[];LL.gen=[];LL.q=[];LL.gpuFa
   ok(lastAI().content==='Namaste Najeef, main Chaman hu.'&&lastAI().by==='Gemma (local)','answer assembled from the polled pieces, by = Gemma (local)');
   const sent=JSON.parse(g[0].o.messages);
   ok(sent.length&&sent[sent.length-1].role==='user'&&/tum kaun ho/.test(sent[sent.length-1].content)&&sent.every(x=>x.role!=='system'),'history goes in as user/assistant only (last = user message)');
-  ok(g[0].o.system&&g[0].o.system.length<4000&&g[0].o.system!==ev('S.system'),'short local system prompt, not the big DEF_SYS');
+  ok(g[0].o.system&&g[0].o.system.length<7000&&g[0].o.system!==ev('S.system'),'short local system prompt, not the big DEF_SYS');
   ok(g[0].o.gpu===true,'GPU by default (L2: Najeef 5 Dec 2026)');
   // 2) live chat text grows while it streams
   resetL();LL.gen=['Ek ','do ','teen.'];
@@ -175,6 +175,9 @@ const resetL=()=>{calls.length=0;n=0;STREAMS=[];EV=[];LL.gen=[];LL.q=[];LL.gpuFa
   ok(P('TOOL {"name":"screen_click","args":{"id":1}}').err,'tools outside the 4 are rejected');
   const pj=P('TOOL {"name":"send_sms","args":{"contact":"Amma","text":"ghar } aa {jao"}} dhanyavad {x}');
   ok(!pj.err&&pj.args.text==='ghar } aa {jao','braces inside strings and trailing text do not break parsing');
+  ok(P('TOOL {"name":"send_sms","args":{"contact":"9800409085","text":"message"}}').err&&!P('TOOL {"name":"send_sms","args":{"contact":"Amma","text":"message mil gaya, aa raha hu"}}').err,'placeholder SMS text ("message") rejected, real text with that word accepted');
+  const sysT=ev('llToolsSys()');
+  ok(/wifi_settings/.test(sysT)&&/web_search/.test(sysT)&&/Before you say no tool fits/.test(sysT)&&/never invent/.test(sysT),'tool prompt has intent examples (wifi, search) and the check-the-list rule');
   // 14) very short plain answer is not lost while the first characters are held back
   resetL();LL.gen=['Hi'];
   await typed('hello');
