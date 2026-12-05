@@ -89,6 +89,7 @@ async function ask(){
     const p=ord[i];
     if(tn.stop)throw new Error('stop');
     try{
+      if(p.g===2){if(tn.rule)continue;const t=await callLocal(apiMsgs(false));if(t)return{content:t.trim(),by:p.name};continue}
       if(p.g){if(tn.rule)continue;const t=await callChaman(apiMsgs(false));if(t)return{content:t.trim(),by:p.name};continue}
       const r=await runWithTools(p);if(r)return r;
     }catch(e){

@@ -139,7 +139,7 @@ function apiMsgs(vision){
     return{role:'user',content:t};
   }));
 }
-const provName=id=>id==='auto'?'Auto':id==='chaman'?'Chaman (sirf chat)':(P.find(p=>p.id===id)||{name:id}).name.replace(' (optional)','');
+const provName=id=>id==='auto'?'Auto':id==='chaman'?'Chaman (sirf chat)':id==='local'?'Gemma local (sirf chat)':(P.find(p=>p.id===id)||{name:id}).name.replace(' (optional)','');
 function provOrder(){
   const ORD=['deepseek','groq','nvidia','cerebras','openrouter','mistral'],rk=p=>{const i=ORD.indexOf(p.id);return i<0?99:i};
   const base=P.filter(p=>!p.g).sort((a,b)=>rk(a)-rk(b)),sel=P.find(p=>p.id===S.prov);

@@ -42,6 +42,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(LinkPlugin.class);
         registerPlugin(VoicePlugin.class);
         registerPlugin(StreamPlugin.class);
+        registerPlugin(LocalLlmPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }
@@ -196,6 +197,30 @@ dependencies {
     fs.writeFileSync(ap, g);
   }
   console.log('Face lock (Kotlin + CameraX + ML Kit + ONNX) patched in');
+})();
+
+// ---- 1.61000.0 L1: local Gemma (LiteRT-LM). Kotlin plugin, Gradle dependency, GPU native libs in the manifest ----
+(function patchLocalLlm() {
+  const src = path.join(root, 'native/llm');
+  for (const f of fs.readdirSync(src).filter((x) => x.endsWith('.kt'))) fs.copyFileSync(path.join(src, f), path.join(pkgDir, f));
+  const ap = path.join(root, 'android/app/build.gradle');
+  let g = fs.readFileSync(ap, 'utf8');
+  if (!g.includes('chaman-llm')) {
+    // the LiteRT-LM library may be built with a newer Kotlin than the plugin we pin (1.9.25): do not stop on the metadata version
+    if (!/kotlinOptions\s*\{\s*jvmTarget\s*=\s*'(\d+)'\s*\}/.test(g)) throw new Error('app/build.gradle: kotlinOptions line (chaman-face) not found');
+    g = g.replace(/kotlinOptions\s*\{\s*jvmTarget\s*=\s*'(\d+)'\s*\}/, "kotlinOptions { jvmTarget = '$1'; freeCompilerArgs += ['-Xskip-metadata-version-check'] } // chaman-llm\n    packaging { jniLibs { pickFirsts += ['**/libc++_shared.so'] } } // chaman-llm: ONNX Runtime and LiteRT-LM both may ship it");
+    if (!/\ndependencies\s*\{/.test(g)) throw new Error('app/build.gradle: dependencies block not found');
+    g = g.replace(/\ndependencies\s*\{/, "\ndependencies {\n    // chaman-llm\n    implementation 'com.google.ai.edge.litertlm:litertlm-android:latest.release'");
+    fs.writeFileSync(ap, g);
+  }
+  const mp4 = path.join(root, 'android/app/src/main/AndroidManifest.xml');
+  let x = fs.readFileSync(mp4, 'utf8');
+  if (!x.includes('libOpenCL.so')) {
+    if (!/<application[^>]*>/.test(x)) throw new Error('<application> tag not found in manifest');
+    x = x.replace(/<application[^>]*>/, (t) => t + '\n        <uses-native-library android:name="libvndksupport.so" android:required="false" />\n        <uses-native-library android:name="libOpenCL.so" android:required="false" />');
+    fs.writeFileSync(mp4, x);
+  }
+  console.log('Local Gemma (LiteRT-LM) plugin, dependency and GPU libs patched in');
 })();
 
 // ---- Step22: Chaman's own notifications + scheduler (Notify plugin). Alarm -> NotifyReceiver (Java), boot/update/clock change -> NotifyBootReceiver ----
