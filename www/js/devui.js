@@ -245,11 +245,46 @@ const tcSays=cs=>cs.filter(c=>c.k==='say');
 function sayH(cs){
   return tcSays(cs).map(c=>'<div class="aisay">'+(typeof fmt==='function'?fmt(c.w):esc(c.w))+'</div>').join('');
 }
-// finished message: the activity block (tool cards only), the AI's in-between text, then any step lines no card owns (rare app notes)
+// ---------- 1.63000.2: story mode ----------
+// The turn is a story in the order it happened: [tool group] -> AI text -> [tool group] -> AI text ... and the status line is ALWAYS the last thing.
+// A group = tool cards that follow each other. <=3 cards show as rows, more = one "N kaam" summary row (tap = rows). A row tap opens the step detail
+// (command, terminal, diff, output) right there under the story, not above the line. A think row (reasoning, live only) taps open to the full text.
+function tlGroups(cs){
+  const out=[];let g=null;
+  cs.forEach((c,ci)=>{
+    if(c.k==='say'||c.k==='think'){g=null;out.push({t:c.k,c:c,ci:ci});return}
+    if(!g){g={t:'g',a:[],id:ci};out.push(g)}
+    g.a.push({c:c,ci:ci});
+  });
+  return out;
+}
+const sayOne=c=>'<div class="aisay">'+(typeof fmt==='function'?fmt(c.w):esc(c.w))+'</div>';
+function tlThinkRow(c,ci,open){
+  return'<button type="button" class="tlr k-think dt'+(open?' xo':'')+'" data-ci="'+ci+'" aria-expanded="'+(open?'true':'false')+'">'+tcSvg(TC_ICO.think)
+    +'<span class="tcm"><span class="tlt">'+esc(c.w)+'</span></span>'+TC_CHEV+'</button>';
+}
+function tlDetBox(c){return'<div class="tld">'+tlDetH(c)+'<div class="tlbody">'+tlBody(c)+'</div></div>'}
+function tlGroupH(g,st){
+  const n=g.a.length,big=n>3,open=!big||!!(st.g&&st.g[g.id]);
+  let h='<div class="act'+(open?' open':'')+'" data-g="'+g.id+'">';
+  if(big)h+=tlSumH(g.a.map(x=>x.c),open);
+  if(open)h+='<div class="tlp"><div class="tl st" role="list">'+g.a.map(x=>st.d===x.ci?tlDetBox(x.c):tlRow(x.c,x.ci,false)).join('')+'</div></div>';
+  return h+'</div>';
+}
+// cs = the cards in order (live: TURN cards, finished: tcHist(m)). st = {d: open step, g: open groups, to: open think rows}. hi = message index ('' = live)
+function tlStory(cs,st,hi){
+  st=st||{};let h='';
+  tlGroups(cs).forEach(s=>{
+    if(s.t==='say')h+=sayOne(s.c);
+    else if(s.t==='think')h+=tlThinkRow(s.c,s.ci,!!(st.to&&st.to[s.ci]));
+    else h+=tlGroupH(s,st);
+  });
+  return h+dfReviewH({cards:cs},hi);
+}
+// finished message: the whole story, then any step lines no card owns (rare app notes)
 function cardsH(m,hi){
-  const cs=tcHist(m),tools=tcTools(cs);
-  let h=tools.length?actH(tools,m,hi):'';
-  h+=sayH(cs);
+  const cs=tcHist(m);
+  let h=cs.length?'<div class="story" data-hi="'+hi+'">'+tlStory(cs,{d:m.sd==null?-1:m.sd,g:m.sg},hi)+'</div>':'';
   const own={};cs.forEach(c=>{for(let i=c.i;i<(c.j==null?c.i:c.j);i++)own[i]=1});
   const ex=(m.steps||[]).filter((s,i)=>!own[i]).slice(-6);
   if(ex.length)h+='<div class="steps">'+ex.map(esc).join('<br>')+'</div>';
@@ -258,10 +293,9 @@ function cardsH(m,hi){
 function actRedraw(el){
   try{
     const m=H[+el.getAttribute('data-hi')];if(!m)return;
-    const t=document.createElement('div');t.innerHTML=actH(tcTools(tcHist(m)),m,+el.getAttribute('data-hi'));
-    const n=t.firstChild;if(!n||!el.parentNode)return;
-    el.parentNode.replaceChild(n,el);
-    const s=n.querySelector('.tlr.sel');if(s&&s.scrollIntoView)s.scrollIntoView({block:'nearest'});
+    const cs=tcHist(m),t=document.createElement('div');
+    t.innerHTML=tlStory(cs,{d:m.sd==null?-1:m.sd,g:m.sg},+el.getAttribute('data-hi'));
+    el.innerHTML=t.innerHTML;
   }catch(e){}
 }
 function tcTick(){
@@ -320,23 +354,25 @@ if(typeof document.addEventListener==='function'&&$('#chat')&&$('#chat').addEven
     const T=e.target&&e.target.closest?e.target:null;if(!T)return;
     const sm=T.closest('.tcsum');
     if(sm){
-      const g=sm.parentNode,m=H[+g.getAttribute('data-hi')];
-      if(m){m.gv=m.gv?0:1;m.gd=-1;actRedraw(g)}
+      const ac=sm.closest('.act'),id=ac&&ac.getAttribute('data-g'),sy=sm.closest('.story');
+      if(sy){const m=H[+sy.getAttribute('data-hi')];if(m){m.sg=m.sg||{};m.sg[id]=!m.sg[id];m.sd=-1;actRedraw(sy)}}
+      else{LN.g=LN.g||{};LN.g[id]=!LN.g[id];LN.d=-1;lnDraw()}
       return;
     }
     const rw=T.closest('.tlr');
     if(rw){
+      const ci=+rw.getAttribute('data-ci'),sy=rw.closest('.story');
+      if(rw.classList.contains('k-think')){LN.to=LN.to||{};LN.to[ci]=!LN.to[ci];lnDraw();return}
       if(!rw.classList.contains('dt'))return;
-      const ci=+rw.getAttribute('data-ci'),g=rw.closest('.act');
-      if(g){const m=H[+g.getAttribute('data-hi')];if(m){m.gv=2;m.gd=ci;actRedraw(g)}}
-      else{LN.v=2;LN.d=ci;lnDraw()}
+      if(sy){const m=H[+sy.getAttribute('data-hi')];if(m){m.sd=ci;actRedraw(sy)}}
+      else{LN.d=ci;lnDraw()}
       return;
     }
     const bk=T.closest('.tlb');
     if(bk){
-      const g=bk.closest('.act');
-      if(g){const m=H[+g.getAttribute('data-hi')];if(m){m.gv=1;actRedraw(g)}}
-      else{LN.v=1;LN.fs=1;lnDraw()}
+      const sy=bk.closest('.story');
+      if(sy){const m=H[+sy.getAttribute('data-hi')];if(m){m.sd=-1;actRedraw(sy)}}
+      else{LN.d=-1;lnDraw()}
       return;
     }
     const rv=T.closest('.rvb');

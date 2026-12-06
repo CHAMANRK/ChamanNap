@@ -58,7 +58,7 @@ function lnTick(){
   const t=setTimeout(lnTick,1000);if(t&&t.unref)t.unref();LN.timer=t;
 }
 function lnBegin(text,state){
-  LN.on=true;LN.items=[];LN.open=false;LN.gx=false;LN.v=0;LN.d=-1;LN.fs=0;LN.last='';LN.hold=false;LN.th='';
+  LN.on=true;LN.items=[];LN.open=false;LN.gx=false;LN.v=0;LN.d=-1;LN.g={};LN.to={};LN.fs=0;LN.last='';LN.hold=false;LN.th='';
   LN.text=text||'Message bhej raha hu';LN.state=state||'wait';LN.tw=LN.state==='wait'?Date.now():0;
   if(LN.timer)clearTimeout(LN.timer);
   const t=setTimeout(lnTick,1000);if(t&&t.unref)t.unref();LN.timer=t;
@@ -108,14 +108,14 @@ function lnNow(){
   if(last&&top===last&&(last.s==='run'||LN.state!=='wait'))return{t:last.w||last.l||last.n,st:LN.state};
   return{t:lnShow(),st:LN.state};
 }
+// 1.63000.2 story mode: the turn so far (tool groups, AI text, think rows) comes first, in order, and the status line is ALWAYS the last thing.
 function lnHtml(roll){
-  const csAll=typeof tcLive==='function'&&typeof tlPanel==='function'?tcLive():[],cs=typeof tcTools==='function'?tcTools(csAll):csAll,nc=csAll.length,n=LN.items.length;
-  const tl=nc>0,open=tl?LN.v>0:(LN.open&&n>0),now=lnNow();
-  let h=(typeof cwOk==='function'&&cwOk()?'<div class="cwx" aria-hidden="true"></div>':'')+'<div class="lnl" role="button" aria-expanded="'+(open?'true':'false')+'"><span class="lnd '+now.st+'"></span><span class="lnt'+(roll?' rl':'')+'">'+esc(now.t)+'</span>'+((tl||n)?'<span class="lnk'+(open?' o':'')+'">'+LN_ARR+'</span>':'')+'</div>'+(LN.th&&!(tl&&open)?'<div class="lnth">'+esc(LN.th)+'</div>':'')+(typeof sayH==='function'?sayH(csAll):'');
-  if(tl){if(cs.length&&open)h+=tlPanel(cs,{v:LN.v,d:LN.d},{})}
-  else if(open){
-    h+='<div class="lnx">'+LN.items.slice(-8).map(x=>'<div class="lni"><span class="lnd s '+x[1]+'"></span>'+esc(x[0])+'</div>'+(x[2]?'<div class="lnr">'+esc(x[2])+'</div>':'')).join('')+'</div>';
-  }
+  const csAll=typeof tcLive==='function'&&typeof tlStory==='function'?tcLive():[],nc=csAll.length,n=LN.items.length;
+  const open=!nc&&LN.open&&n>0,now=lnNow();
+  let h=nc?tlStory(csAll,{d:LN.d,g:LN.g,to:LN.to},''):'';
+  if(LN.th)h+='<div class="lnth">'+esc(LN.th)+'</div>';
+  h+=(typeof cwOk==='function'&&cwOk()?'<div class="cwx" aria-hidden="true"></div>':'')+'<div class="lnl" role="button" aria-expanded="'+(open?'true':'false')+'"><span class="lnd '+now.st+'"></span><span class="lnt'+(roll?' rl':'')+'">'+esc(now.t)+'</span>'+((!nc&&n)?'<span class="lnk'+(open?' o':'')+'">'+LN_ARR+'</span>':'')+'</div>';
+  if(open)h+='<div class="lnx">'+LN.items.slice(-8).map(x=>'<div class="lni"><span class="lnd s '+x[1]+'"></span>'+esc(x[0])+'</div>'+(x[2]?'<div class="lnr">'+esc(x[2])+'</div>':'')).join('')+'</div>';
   return h;
 }
 function lnDraw(){
@@ -126,22 +126,13 @@ function lnDraw(){
   if(!ty)return;
   const roll=LN.last!==LN.text;LN.last=LN.text;
   const st0=c.scrollTop;
-  let ost=0,oat=true;
-  try{const ol=ty.querySelector('.tl');if(ol){ost=ol.scrollTop;oat=ol.scrollHeight-ost-ol.clientHeight<24}}catch(e){}
   ty.innerHTML=lnHtml(roll);
-  try{
-    const nl=ty.querySelector('.tl');
-    if(nl){
-      if(LN.fs){const sl=nl.querySelector('.tlr.sel');if(sl&&sl.scrollIntoView)sl.scrollIntoView({block:'nearest'});LN.fs=0}
-      else nl.scrollTop=oat?nl.scrollHeight:ost;
-    }
-  }catch(e){}
   chFollow(st0);
 }
 $('#chat').addEventListener('click',e=>{
   if(!e.target.closest||!e.target.closest('.lnl'))return;
   if(!LN.on)return;
-  if(typeof tcLive==='function'&&tcLive().length){LN.v=LN.v>0?0:1;LN.d=-1;LN.last=LN.text;lnDraw();return}
+  if(typeof tcLive==='function'&&tcLive().length)return;
   if(!LN.items.length)return;
   LN.open=!LN.open;LN.last=LN.text;lnDraw();
 });

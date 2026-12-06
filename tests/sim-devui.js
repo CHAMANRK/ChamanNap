@@ -23,8 +23,8 @@ ok(ev("tcBegin(null,'x',{})")===null,'tcBegin without steps is safe');
 // history html
 ev("var m={steps:['a','Termux: exit 0','line2','extra note'],cards:[{n:'termux_run',k:'term',l:'Command',g:'ls',s:'ok',t:420,r:'ho gaya',nt:['Termux: exit 0','line2'],i:1,j:3},{n:'run_code',k:'term',l:'Code',g:'js',s:'run',t:0,r:'',nt:[],i:3,j:3}]}");
 const h0=ev("cardsH(m,0)");
-ok(/class="tcsum tlsum fail"/.test(h0)&&/2 kaam/.test(h0)&&/1 fail/.test(h0)&&!/class="tlr/.test(h0),'history: collapsed = one summary row (2 kaam, 1 fail), no list');
-ev("m.gv=1");
+ok(/class="story"/.test(h0)&&!/tcsum/.test(h0)&&/class="tlr k-term ok/.test(h0),'history: story, 2 cards (<=3) show as rows directly');
+ev("m.sg={}");
 const h=ev("cardsH(m,0)");
 ok(/class="tlr k-term ok/.test(h)&&/class="tlr k-term fail/.test(h)&&!/tlr k-term run/.test(h),'history: unfinished run card shows as fail');
 ok(!/[^0-9]0ms/.test(h)&&/420ms/.test(h),'history: stalled card has no fake 0ms');

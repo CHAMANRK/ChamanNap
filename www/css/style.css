@@ -643,7 +643,7 @@ html.vlive .cwc{z-index:9}
 .act.open>.tcsum .tck{transform:rotate(90deg)}
 .tlp{margin:6px 0 2px}
 .tl{display:flex;flex-direction:column;gap:6px;max-height:min(55vh,440px);overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
-.tlr,.tlb{display:flex;align-items:flex-start;gap:10px;width:100%;min-height:44px;padding:8px 12px;text-align:left;color:var(--text);border:1px solid var(--border);border-radius:12px;background:var(--surface);-webkit-tap-highlight-color:transparent}
+.tlr,.tlb{flex:none;display:flex;align-items:flex-start;gap:10px;width:100%;min-height:44px;padding:8px 12px;text-align:left;color:var(--text);border:1px solid var(--border);border-radius:12px;background:var(--surface);-webkit-tap-highlight-color:transparent}
 .tlr:not(.dt){cursor:default}
 .tlr.dt:active,.tlb:active{background:var(--acs)}
 .tlr.run{border-color:color-mix(in srgb,var(--accent) 55%,var(--border))}
@@ -677,3 +677,14 @@ html.vlive .cwc{z-index:9}
 .tlp>.rvb{margin:6px 0 0}
 @media(prefers-reduced-motion:reduce){.tlr,.tlb{transition:none}}
 .cpr{border:1px solid var(--border);border-radius:12px;padding:4px 12px 12px;margin-top:12px;background:var(--card)}
+
+/* 1.63000.2 story mode: rows never shrink (that was the overlap), groups sit in the story, think rows expand */
+.tl.st{max-height:none;overflow:visible}
+.tl>*,.tlp>*,.act>*{flex:none}
+.act{margin:6px 0}
+.aisay{margin:8px 0}
+.tlr.k-think .tlt{-webkit-line-clamp:2}
+.tlr.k-think .tck{margin-top:2px;transition:transform .15s}
+.tlr.k-think.xo .tck{transform:rotate(90deg)}
+.tlr.k-think.xo .tlt{display:block;overflow:visible;-webkit-line-clamp:unset;white-space:pre-wrap}
+.tld{margin:0}
