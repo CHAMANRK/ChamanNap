@@ -1,4 +1,4 @@
-// 1.46000.0: P5 checks at the end of section 8b. 1.38000.0 Rich UI (P1): validator, renderer (escaping), ```ui fences, live/frozen/replace, ui_render tool + loop, taps (send/copy/sort/form), rules. Run: cd www && node ../tests/sim-ui.js
+// 1.64000.0: P6a checks in section 8c. 1.46000.0: P5 checks at the end of section 8b. 1.38000.0 Rich UI (P1): validator, renderer (escaping), ```ui fences, live/frozen/replace, ui_render tool + loop, taps (send/copy/sort/form), rules. Run: cd www && node ../tests/sim-ui.js
 const vm=require('vm'),fs=require('fs');
 const els={},handlers={};
 const mk=sel=>{const o={value:'',style:{},dataset:{},options:[],classList:{add(){},remove(){},toggle(){},contains(){return false}},addEventListener(t,f){const k=sel+':'+t,pv=handlers[k];handlers[k]=pv?async e=>{await pv(e);await f(e)}:f},insertAdjacentHTML(){},querySelector(){return mk('x')},closest(){return null},appendChild(){},remove(){},select(){},click(){},focus(){},set onclick(f){handlers[sel+':click']=f},set onchange(f){},scrollHeight:0,scrollTop:0,disabled:false,textContent:'',srcdoc:''};let h='';Object.defineProperty(o,'innerHTML',{get(){return h},set(v){h=v;if(sel==='#prov')o.options=v.split('<option').slice(1)}});return o};
@@ -375,8 +375,8 @@ const lastUser=()=>{const h=getH();for(let k=h.length-1;k>=0;k--)if(h[k].role===
  const lb=getH().length;copied=null;await tap(fakeW('1:0',false),'bdg',1,0);ok(getH().length===lb,'badge tap on a frozen widget: nothing sent');
  await tap(fakeW('1:0',false),'bdg',1,1);await new Promise(x=>setTimeout(x,10));ok(copied==='abc 1','badge copy works on a frozen widget');
  r=V({v:1,blocks:[{type:'stat',items:[{k:'Status',v:'Live',type:'status',color:'green'},{k:'Tag',v:'New',type:'badge',color:'red'},{k:'Disk',v:'70',type:'progress',max:100},{k:'Ring',v:'3',type:'ring',max:10},{k:'Users',v:1200,type:'number'},{k:'Plain',v:'x'},{k:'Bad',v:'y',type:'weird'}]}]});
- ok(r.ok&&r.ui.blocks[0].items.map(i=>i.type).join()==='status,badge,progress,progress,number,text,text','stat: types (ring = progress, unknown = text)');
- ch=t('(r)=>uiW(r.ui,"1:0","live")')(r);ok(/uidot green/.test(ch)&&/uibg red/.test(ch)&&(ch.match(/class="uipb sm"/g)||[]).length===2&&/width:70\.0%/.test(ch)&&/width:30\.0%/.test(ch)&&/1200/.test(ch),'stat HTML: status dot, badge, 2 progress bars (70%, 30%), number');
+ ok(r.ok&&r.ui.blocks[0].items.map(i=>i.type).join()==='status,badge,progress,ring,number,text,text','stat: types (ring is its own type, unknown = text)');
+ ch=t('(r)=>uiW(r.ui,"1:0","live")')(r);ok(/uidot green/.test(ch)&&/uibg red/.test(ch)&&(ch.match(/class=\"uipb sm\"/g)||[]).length===1&&/width:70\.0%/.test(ch)&&/uirg sm/.test(ch)&&/stroke-dasharray=\"79\.17 263\.89\"/.test(ch)&&/1200/.test(ch),'stat HTML: status dot, badge, 1 progress bar (70%), 1 small ring (30%), number');
  ch=t('(r)=>uiW(r.ui,"1:0","live")')(V({v:1,blocks:[{type:'stat',state:'empty'}]}));ok(/uiemp/.test(ch)&&/Kuch nahi/.test(ch),'stat: empty state');
  ch=t('(r)=>uiW(r.ui,"1:0","live")')(V({v:1,blocks:[{type:'stat',state:'skeleton',items:[{k:'a',v:'b'},{k:'c',v:'d'}]}]}));ok((ch.match(/class="uisk"/g)||[]).length===2,'stat: skeleton state');
  ch=t('(r)=>uiW(r.ui,"1:0","live")')(V({v:1,blocks:[{type:'stat',items:[{k:XSS,v:XSS,type:'badge',color:'red'},{k:XSS,v:XSS,type:'status'},{k:XSS,v:'<b>',type:'progress'}]}]}));ok(!/<script|<img|<b>/i.test(ch)&&ch.indexOf('&lt;script&gt;')>0&&!/NaN/.test(ch),'stat: escaped, bad progress value is 0');
@@ -562,7 +562,7 @@ const lastUser=()=>{const h=getH();for(let k=h.length-1;k>=0;k--)if(h[k].role===
  ok(t('ruleAreas')('wizard form do').indexOf('ui')>=0&&t('ruleAreas')('tabs me dikhao').indexOf('ui')>=0&&t('ruleAreas')('badge laga ke dikha').indexOf('ui')>=0,'keywords wizard / tabs / badge add the ui rules');
  ok(/tabs|collapse|stepper|overlay/.test(JSON.stringify(t('TOOLS').find(x=>x.function.name==='ui_render'))),'ui_render tool text lists the P5 blocks');
  t("S.ui={}");setH([{role:'user',content:'game flowchart diagram wizard form banao'}]);const rb=t('rulesBlock')();ok(rb.indexOf('WIDGETS')>=0,'game + diagram + ui rules together still include the ui area (cap)');
- ok(t('RULES_VER')==='2026-12-02.2','RULES_VER bumped');
+ ok(t('RULES_VER')==='2026-12-07.1','RULES_VER bumped');
  // ---- 1.47000.0 use-case system
  t("S.ui={}");
  const UH=t('uiHint')();
@@ -578,6 +578,88 @@ const lastUser=()=>{const h=getH();for(let k=h.length-1;k>=0;k--)if(h[k].role===
  const CJ2=require('fs').readFileSync('js/chat.js','utf8');ok(/uiHint\(\)/.test(CJ2)&&CJ2.indexOf('uiHint')>CJ2.indexOf('rulesBlock()'),'chat.js adds the hint right after the rules block');
  ok(/answer has the shape/.test(JSON.stringify(t('TOOLS').find(x=>x.function.name==='ui_render')))&&!/only when tapping beats typing/.test(JSON.stringify(t('TOOLS').find(x=>x.function.name==='ui_render'))),'ui_render tool text follows the use-case idea');
  const sz=t('RULES.ui').length+t('RULES.game').length+t('RULES.diagram').length;ok(sz<11000,'ui + game + diagram rules together fit the 11000 cap ('+sz+')');
+ // ---- 8c. P6a (1.64000.0): chart kinds area donut scatter radar heatmap funnel gauge candle + ring + tap-to-read
+ {
+  const L=['Jan','Feb','Mar','Apr'],S2=[{name:'A',values:[1,3,2,5]},{name:'B',values:[2,1,4,3]}];
+  const SAMP={
+   area:{type:'chart',kind:'area',title:'Sales',labels:L,series:S2},
+   areaS:{type:'chart',kind:'area',stacked:true,labels:L,series:S2},
+   donut:{type:'chart',kind:'donut',title:'Budget',center:'Rs 50k',labels:['Rent','Food','Fun'],series:[{name:'x',values:[20,15,5]}]},
+   scatter:{type:'chart',kind:'scatter',xLabel:'Height',yLabel:'Weight',series:[{name:'Men',points:[{x:170,y:70},[180,82],{x:'165',y:'60'}]},{name:'Women',points:[{x:160,y:55},{x:168,y:61}]}]},
+   radar:{type:'chart',kind:'radar',max:10,labels:['Camera','Battery','Speed','Screen','Price'],series:[{name:'P1',values:[8,6,9,7,5]},{name:'P2',values:[6,9,5,8,7]}]},
+   heat:{type:'chart',kind:'heatmap',labels:['9','10','11','12'],series:[{name:'Mon',values:[1,5,3,0]},{name:'Tue',values:[2,2,8,4]}]},
+   funnel:{type:'chart',kind:'funnel',labels:['Visitors','Signup','Paid'],series:[{name:'f',values:[1000,400,50]}]},
+   gauge:{type:'chart',kind:'gauge',title:'Battery',value:72,min:0,max:100,label:'percent',zones:[{to:30,color:'red'},{to:60,color:'orange'},{to:100,color:'green'}]},
+   candle:{type:'chart',kind:'candle',candles:[{label:'D1',o:10,h:14,l:9,c:12},{label:'D2',open:12,high:13,low:8,close:9},{label:'D3',o:9,h:9,l:9,c:9}]},
+   ring:{type:'progress',style:'ring',value:7,max:10,label:'Padhai',color:'blue'}
+  };
+  const R6={};
+  for(const k in SAMP){const r=V({v:1,blocks:[SAMP[k]]});R6[k]=r;ok(r.ok&&r.ui.blocks.length===1,'P6a '+k+': accepted'+(r.ok?'':' ('+r.err+')'))}
+  const H6=k=>R6[k].ok?t('(r)=>uiW(r.ui,"1:0","live")')(R6[k]):'';
+  // idempotent: the clean form validates again to the same clean form
+  for(const k in SAMP){const c=R6[k].ok?R6[k].ui.blocks[0]:null,r2=c?V({v:1,blocks:[JSON.parse(JSON.stringify(c))]}):{ok:false};ok(r2.ok&&JSON.stringify(r2.ui.blocks)===JSON.stringify(R6[k].ui.blocks),'P6a '+k+': survives clean -> validate again')}
+  // area
+  let h=H6('area');ok(/<path class="ar c0"/.test(h)&&/<path class="ar c1"/.test(h)&&/<polyline class="l0"/.test(h)&&/data-tv="Jan: 1 \(A\)"/.test(h)&&/uctip/.test(h),'area: filled paths + lines + tap values + tip line');
+  h=H6('areaS');const ar0=h.match(/<path class="ar c1" d="([^"]+)"/);ok(R6.areaS.ui.blocks[0].stacked===true&&ar0&&/Z$/.test(ar0[1]),'stacked area: second series is stacked on the first (closed path)');
+  {const un=H6('area').match(/<text class="ut" x="36" y="[\d.]+" text-anchor="end">([^<]+)<\/text>/g)||[],st=h.match(/<text class="ut" x="36" y="[\d.]+" text-anchor="end">([^<]+)<\/text>/g)||[];const mx=a=>Math.max.apply(null,a.map(x=>+x.replace(/<[^>]+>/g,'')));ok(mx(st)>=mx(un)&&mx(st)>=8,'stacked area: y axis reaches the stacked total (8+), unstacked stays at max series value')}
+  // donut
+  h=H6('donut');ok(/class="udh"/.test(h)&&/class="cm"[^>]*>Rs 50k</.test(h)&&/data-tv="Rent: 20 \(50%\)"/.test(h)&&/uctip/.test(h),'donut: hole + centre text + slice values + tip');
+  h=t('(r)=>uiW(r.ui,"1:0","live")')(V({v:1,blocks:[{type:'chart',kind:'donut',labels:['a','b'],series:[{values:[30,70]}]}]}));ok(/class="cm"[^>]*>100</.test(h),'donut: centre defaults to the total');
+  h=t('(r)=>uiW(r.ui,"1:0","live")')(V({v:1,blocks:[{type:'chart',kind:'pie',labels:['a','b'],series:[{values:[30,70]}]}]}));ok(!/udh|data-tv|uctip/.test(h),'pie stays as before (no hole, no tap values)');
+  // scatter
+  h=H6('scatter');ok(R6.scatter.ui.blocks[0].series[0].points.length===3&&R6.scatter.ui.blocks[0].series[0].points[2].x===165,'scatter: {x,y}, [x,y] and numeric strings all accepted');
+  ok((h.match(/class="c0 sp"/g)||[]).length===3&&(h.match(/class="c1 sp"/g)||[]).length===2&&/data-tv="Men: \(170, 70\)"/.test(h)&&/>Height</.test(h)&&/>Weight</.test(h)&&/class="ulg"/.test(h),'scatter: 5 dots, tap values, axis titles, legend');
+  // radar
+  h=H6('radar');ok((h.match(/<polygon class="ug rg"/g)||[]).length===4&&(h.match(/<polygon class="rp c/g)||[]).length===2&&/data-tv="Camera: 8 \(P1\)"/.test(h)&&/>Battery</.test(h),'radar: 4 rings, 2 series polygons, labels, tap values');
+  ok(/class="usv usr"/.test(h)&&!/NaN|Infinity/.test(h),'radar: no NaN');
+  // heatmap
+  h=H6('heat');ok((h.match(/class="c0 hc"/g)||[]).length===8&&/data-tv="Tue, 11: 8"/.test(h)&&/class="uhl"/.test(h)&&/fill-opacity="0\.90"/.test(h)&&/fill-opacity="0\.10"/.test(h),'heatmap: 8 cells, strongest 0.90 weakest 0.10, tap value, low-high scale');
+  // funnel
+  h=H6('funnel');ok((h.match(/class="c\d fn"/g)||[]).length===3&&/data-tv="Signup: 400 \(40% of Visitors\)"/.test(h)&&/Paid 50 \(5%\)/.test(h),'funnel: 3 stages, percent of first stage');
+  // gauge
+  h=H6('gauge');ok((h.match(/class="gz /g)||[]).length===3&&/class="gn"/.test(h)&&!/class="gv/.test(h)&&/class="gt green"[^>]*>72</.test(h)&&/>percent</.test(h)&&!/uctip/.test(h),'gauge with zones: 3 coloured ranges stay visible, needle, value text in the zone colour (green), no tip');
+  {const g=V({v:1,blocks:[{type:'chart',kind:'gauge',value:500,min:10,max:10}]});ok(g.ok&&g.ui.blocks[0].max===11&&g.ui.blocks[0].value===11,'gauge: max<=min fixed, value clamped');const gh=t('(r)=>uiW(r.ui,"1:0","live")')(g);ok(/class="gv"/.test(gh)&&!/class="gn"/.test(gh)&&!/NaN/.test(gh),'gauge without zones: accent value arc, no needle')}
+  // candle
+  h=H6('candle');ok((h.match(/class="wk c[ud]"/g)||[]).length===3&&/class="cu" data-tv="D1: O 10  H 14  L 9  C 12"/.test(h)&&/<rect class="cd" data-tv="D2/.test(h)&&/<rect class="cu" data-tv="D3/.test(h),'candle: up (green) D1, down (red) D2, doji D3, tap values, open/high/low/close names accepted');
+  ok(!/NaN/.test(h)&&V({v:1,blocks:[{type:'chart',kind:'candle',candles:[{o:1,h:0,l:5,c:2}]}]}).ui.blocks[0].candles[0].h===5,'candle: h and l are fixed to cover o and c');
+  // ring
+  h=H6('ring');ok(R6.ring.ui.blocks[0].style==='ring'&&/class="uipr uiring"/.test(h)&&/stroke-dasharray="184\.73 263\.89"/.test(h)&&/class="rv blue"/.test(h)&&/class="rx"[^>]*>70%</.test(h)&&/>Padhai</.test(h),'ring: progress style ring, 70% arc, colour class, percent text, label');
+  {const r1=V({v:1,blocks:[{type:'ring',value:25,color:'x"><script>'}]});const rh=t('(r)=>uiW(r.ui,"1:0","live")')(r1);ok(r1.ok&&r1.ui.blocks[0].type==='progress'&&r1.ui.blocks[0].style==='ring'&&r1.ui.blocks[0].color==='grey'&&!/<script/.test(rh),'type ring = alias; unknown colour -> grey, nothing injected');
+   const p0=t('(r)=>uiW(r.ui,"1:0","live")')(V({v:1,blocks:[{type:'progress',value:50,label:'x'}]}));ok(/class="uipb"/.test(p0)&&!/uirg/.test(p0),'normal progress is still a bar');
+   const z=t('(r)=>uiW(r.ui,"1:0","live")')(V({v:1,blocks:[{type:'progress',style:'ring',value:0}]}));ok(!/class="rv/.test(z)&&/0%/.test(z),'ring at 0%: no arc, no crash')}
+  // missing data -> clear errors (the AI gets the reason)
+  const bad=(b,re,l)=>{const r=V({v:1,blocks:[b]});ok(!r.ok&&re.test(r.err||''),'error: '+l+' ('+(r.err||'ok')+')')};
+  bad({type:'chart',kind:'scatter',series:[{points:[]}]},/scatter/,'scatter without points');
+  bad({type:'chart',kind:'candle'},/candle/,'candle without candles');
+  bad({type:'chart',kind:'radar',labels:['a','b'],series:[{values:[1,2]}]},/radar.*3/,'radar with 2 axes');
+  bad({type:'chart',kind:'heatmap',labels:['a']},/heatmap.*row/,'heatmap without rows');
+  bad({type:'chart',kind:'funnel',series:[{values:[1]}]},/funnel/,'funnel without labels');
+  ok(V({v:1,blocks:[{type:'chart',kind:'bar'},{type:'text',md:'x'}]}).ok,'bar without data is still silently skipped (old behaviour)');
+  // limits
+  {const pts=Array.from({length:70},(_,i)=>({x:i,y:i*2}));let r=V({v:1,blocks:[{type:'chart',kind:'scatter',series:Array.from({length:8},()=>({points:pts}))}]});ok(r.ok&&r.ui.blocks[0].series.length===6&&r.ui.blocks[0].series[0].points.length===60,'scatter: 6 series, 60 points each');
+   r=V({v:1,blocks:[{type:'chart',kind:'heatmap',labels:Array.from({length:30},(_,i)=>'c'+i),series:Array.from({length:15},(_,i)=>({name:'r'+i,values:[1,2,3]}))}]});ok(r.ok&&r.ui.blocks[0].series.length===12&&r.ui.blocks[0].labels.length===24,'heatmap: 12 rows, 24 columns');
+   r=V({v:1,blocks:[{type:'chart',kind:'funnel',labels:Array.from({length:15},(_,i)=>'s'+i),series:[{values:[5,4]},{values:[1]}]}]});ok(r.ok&&r.ui.blocks[0].labels.length===12&&r.ui.blocks[0].series.length===1,'funnel: 12 stages, first series only');
+   r=V({v:1,blocks:[{type:'chart',kind:'candle',candles:Array.from({length:80},(_,i)=>({o:1,h:2,l:0,c:i}))}]});ok(r.ok&&r.ui.blocks[0].candles.length===60,'candle: 60 max');
+   r=V({v:1,blocks:[{type:'chart',kind:'radar',labels:Array.from({length:20},(_,i)=>'a'+i),series:[{values:[1]}]}]});ok(r.ok&&r.ui.blocks[0].labels.length===12,'radar: 12 axes max')}
+  // escaping + bad numbers
+  {const ev='<img src=x onerror=1>"\'';const r=V({v:1,blocks:[{type:'chart',kind:'donut',title:ev,center:ev,labels:[ev,'b'],series:[{name:ev,values:[1,'nan',null]}]},{type:'chart',kind:'radar',labels:[ev,'b','c'],series:[{name:ev,values:[1,2,3]}]},{type:'chart',kind:'scatter',xLabel:ev,yLabel:ev,series:[{name:ev,points:[[1,2]]}]},{type:'chart',kind:'candle',candles:[{label:ev,o:1,h:2,l:0,c:1}]}]});
+   const eh=t('(r)=>uiW(r.ui,"1:0","live")')(r);ok(r.ok&&!/<img/.test(eh)&&!/onerror=1>/.test(eh)&&/&lt;img/.test(eh),'P6a: every label, title, name and centre text is escaped');
+   ok(!/data-tv="[^"]*"[^ >]*"/.test(eh)&&(eh.match(/data-tv="/g)||[]).length>=5,'P6a: tap values keep the quote escaped inside the attribute')}
+  // tap to read a value (display only, also on a frozen widget)
+  {const mkEl=(tv)=>{const cl=new Set();const w2={querySelector:()=>tip,querySelectorAll:()=>els2.filter(x=>x.classList.has('on'))};const e={classList:{has:c=>cl.has(c),add:c=>cl.add(c),remove:c=>cl.delete(c),contains:c=>cl.has(c)},getAttribute:()=>tv,closest:q=>q==='.ucw'?w2:null};e.classList.has=c=>cl.has(c);return e};
+   const tip={textContent:'start',className:'uctip'},e1=mkEl('Jan: 1'),e2=mkEl('Feb: 3');const els2=[e1,e2];
+   const tapv=el=>t('uiChartTap')({target:{closest:q=>q==='[data-tv]'?el:null}});
+   ok(tapv(e1)===true&&tip.textContent==='Jan: 1'&&tip.className==='uctip v','tap a point: its value shows under the chart');
+   tapv(e2);ok(tip.textContent==='Feb: 3'&&!e1.classList.has('on')&&e2.classList.has('on'),'tap another point: value switches, old highlight removed');
+   tapv(e2);ok(tip.textContent==='Value dekhne ke liye tap karo'&&tip.className==='uctip','tap the same point again: back to the hint');
+   ok(t('uiChartTap')({target:{closest:()=>null}})===false&&t('uiChartTap')({target:{}})===false,'tap elsewhere: not handled (other widgets keep working)')}
+  // the AI note says which chart kind it showed
+  {const r=V({v:1,blocks:[SAMP.radar]});ok(/chart radar/.test(t('uiNote')(r.ui)),'uiNote names the chart kind')}
+  // use-case map + tool text know the new kinds
+  {const ru=t('RULES.ui');for(const w of ['area','donut','scatter','radar','heatmap','funnel','gauge','candle','ring'])ok(new RegExp('\\b'+w+'\\b').test(ru),'RULES.ui mentions '+w);
+   ok(/candle/.test(JSON.stringify(t('TOOLS').find(x=>x.function.name==='ui_render'))),'ui_render tool lists the new chart kinds');
+   for(const m of ['donut chart me dikhao','height vs weight scatter','radar chart do','heatmap banao','sales funnel','battery gauge','candle chart','area chart'])ok(/WIDGETS/.test((setH([{role:'user',content:m}]),t('rulesBlock')())),'keyword adds ui rules: '+m)}
+ }
  // ---- 9. switch off
  t("S.ui={off:true}");o=t('fmt')('```ui\n'+F+'\n```');ok(/<pre>/.test(o)&&/off hai/.test(o),'Rich UI off: fence stays code');
  t("S.ui={}");

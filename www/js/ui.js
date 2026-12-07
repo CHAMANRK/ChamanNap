@@ -3,6 +3,7 @@
 // Two ways in: the ui_render tool, or a ```ui fenced JSON block in the reply (works for chat-only models too). A tap sends a normal user message (a new AI turn).
 // Safety: the JSON is never executed. uiValidate() builds a clean copy with only known types and props (unknown type = skipped), every text goes through esc(),
 // the DOM carries only indexes (data-b / data-i), the action is looked up again from the stored widget when tapped. No script, no network, no raw HTML.
+// P6a (1.64000.0): chart kinds area/donut/scatter/radar/heatmap/funnel/gauge/candle (pure SVG, tap a point to read its value) + real ring (progress style:ring, stat type ring).
 // P4 (1.41000.0): diagram (nodes JSON or a small mermaid flowchart subset, own layered layout, pan/zoom), badge, stat, inline html, rev-2 names (button/media/canvas) as aliases.
 // P3 (1.40000.0): html block = a game file from /sdcard/Chaman/ui/ that runs in a sandboxed iframe in a panel above the chat (no network, no app data, one-way bridge chaman.send).
 // P2 (1.39000.0): chart (bar/line/pie as inline SVG built from numbers), board (monospace grid), image (workspace path or gen:<id>), widgets that came from an older app run
@@ -41,6 +42,63 @@ function uiHtmlPath(src){
 function uiHash(t){let h=5381;for(let i=0;i<t.length;i++)h=((h<<5)+h+t.charCodeAt(i))|0;return(h>>>0).toString(16)+t.length.toString(16)}
 const UI_COLORS={red:'red',green:'green',blue:'blue',grey:'grey',gray:'grey',yellow:'yellow',orange:'orange',purple:'purple',teal:'teal',cyan:'teal'};
 const uiColor=c=>UI_COLORS[String(c||'').toLowerCase()]||'grey';
+// chart kinds: bar line pie (P2) + area donut scatter radar heatmap funnel gauge candle (P6a). New kinds throw a clear error when their data is missing, so the AI can fix it.
+const UI_CK=['bar','line','pie','area','donut','scatter','radar','heatmap','funnel','gauge','candle'];
+function uiMkChart(b,cx){
+  const kind=UI_CK.includes(b.kind)?b.kind:'bar',base={type:'chart',kind,title:uiStr(b.title,120),unit:uiStr(b.unit,12)};
+  if(kind==='gauge'){
+    const mn=uiNum(b.min,0);let mx=uiNum(b.max,100);if(mx<=mn)mx=mn+1;
+    const zs=[];
+    for(const z of(Array.isArray(b.zones)?b.zones.slice(0,6):[])){
+      if(!z||typeof z!=='object')continue;const to=uiNum(z.to!=null?z.to:z.max,NaN);if(isNaN(to))continue;
+      uiCount(cx);zs.push({to:Math.max(mn,Math.min(mx,to)),color:uiColor(z.color)});
+    }
+    zs.sort((p,q)=>p.to-q.to);
+    return Object.assign(base,{value:Math.max(mn,Math.min(mx,uiNum(b.value,mn))),min:mn,max:mx,zones:zs,label:uiStr(b.label,60)});
+  }
+  if(kind==='candle'){
+    const cs=[];
+    for(const c of(Array.isArray(b.candles)?b.candles.slice(0,60):[])){
+      if(!c||typeof c!=='object')continue;
+      const o=uiNum(c.o!=null?c.o:c.open,NaN),h=uiNum(c.h!=null?c.h:c.high,NaN),l=uiNum(c.l!=null?c.l:c.low,NaN),cl=uiNum(c.c!=null?c.c:c.close,NaN);
+      if(isNaN(o)||isNaN(h)||isNaN(l)||isNaN(cl))continue;
+      cs.push({label:uiStr(c.label!=null?c.label:c.x,40,'candle label'),o,h:Math.max(h,o,l,cl),l:Math.min(l,o,h,cl),c:cl});
+    }
+    if(!cs.length)throw new Error('chart candle: candles:[{label,o,h,l,c}] chahiye (open high low close)');
+    uiCount(cx,Math.ceil(cs.length/4));return Object.assign(base,{candles:cs});
+  }
+  if(kind==='scatter'){
+    const sr=[];
+    for(const q of(Array.isArray(b.series)?b.series.slice(0,6):[])){
+      if(!q||typeof q!=='object')continue;const pts=[];
+      for(const p of(Array.isArray(q.points)?q.points.slice(0,60):[])){
+        const x=Array.isArray(p)?uiNum(p[0],NaN):(p&&typeof p==='object'?uiNum(p.x,NaN):NaN),y=Array.isArray(p)?uiNum(p[1],NaN):(p&&typeof p==='object'?uiNum(p.y,NaN):NaN);
+        if(!isNaN(x)&&!isNaN(y))pts.push({x,y});
+      }
+      if(pts.length){uiCount(cx);uiCount(cx,Math.ceil(pts.length/4));sr.push({name:uiStr(q.name,60),points:pts})}
+    }
+    if(!sr.length)throw new Error('chart scatter: series:[{name,points:[{x,y}]}] chahiye');
+    return Object.assign(base,{series:sr,xLabel:uiStr(b.xLabel!=null?b.xLabel:b.xlabel,40),yLabel:uiStr(b.yLabel!=null?b.yLabel:b.ylabel,40)});
+  }
+  const maxL=kind==='radar'||kind==='funnel'?12:24,maxS=kind==='heatmap'?12:kind==='funnel'?1:6;
+  const labels=(Array.isArray(b.labels)?b.labels.slice(0,maxL):[]).map(x=>uiStr(x,60,'chart label')),series=[];
+  for(const q of(Array.isArray(b.series)?b.series.slice(0,maxS):[])){
+    if(!q||typeof q!=='object')continue;
+    const vals=labels.map((_,i)=>Array.isArray(q.values)?uiNum(q.values[i],0):0);
+    uiCount(cx);series.push({name:uiStr(q.name,60),values:vals});
+  }
+  if(!labels.length||!series.length){
+    if(kind!=='bar'&&kind!=='line'&&kind!=='pie')throw new Error('chart '+kind+': labels:[..] aur series:[{name,values:[numbers]}] chahiye'+(kind==='heatmap'?' (labels = columns, har series = ek row)':''));
+    cx.n--;cx.skip++;return null;
+  }
+  if(kind==='radar'&&labels.length<3)throw new Error('chart radar: kam se kam 3 labels (axes) chahiye');
+  uiCount(cx,labels.length);
+  const o=Object.assign(base,{labels,series});
+  if(kind==='area')o.stacked=b.stacked===true;
+  if(kind==='donut')o.center=uiStr(b.center,24);
+  if(kind==='radar')o.max=Math.max(0,uiNum(b.max,0));
+  return o;
+}
 function uiMkBoard(b,cx){
   uiCount(cx);const rows=(Array.isArray(b.rows)?b.rows.slice(0,30):[]).map(r=>uiStr(r,80,'board row'));
   if(!rows.length){cx.n--;cx.skip++;return null}
@@ -195,20 +253,9 @@ function uiBlock(b,depth,cx){
       o={type:T,rows};break;
     }
     case'alert':uiCount(cx);o={type:T,style:['info','success','warn','error'].includes(b.style)?b.style:'info',title:uiStr(b.title,200),md:uiStr(b.md,UI_MAX.str,'alert text')};break;
-    case'progress':{uiCount(cx);const mx=Math.max(1e-9,uiNum(b.max,100));o={type:T,value:Math.max(0,Math.min(mx,uiNum(b.value,0))),max:mx,label:uiStr(b.label,200)};break}
+    case'progress':case'ring':{uiCount(cx);const mx=Math.max(1e-9,uiNum(b.max,100));o={type:'progress',value:Math.max(0,Math.min(mx,uiNum(b.value,0))),max:mx,label:uiStr(b.label,200)};if(T==='ring'||b.style==='ring')o.style='ring';if(b.color)o.color=uiColor(b.color);break}
     case'code':uiCount(cx);o={type:T,lang:uiStr(b.lang,20).replace(/[^\w+#.-]/g,''),code:uiStr(b.code,UI_MAX.str,'code')};break;
-    case'chart':{
-      uiCount(cx);
-      const labels=(Array.isArray(b.labels)?b.labels.slice(0,24):[]).map(x=>uiStr(x,60,'chart label')),series=[];
-      for(const q of(Array.isArray(b.series)?b.series.slice(0,6):[])){
-        if(!q||typeof q!=='object')continue;
-        const vals=labels.map((_,i)=>Array.isArray(q.values)?uiNum(q.values[i],0):0);
-        uiCount(cx);series.push({name:uiStr(q.name,60),values:vals});
-      }
-      if(!labels.length||!series.length){cx.n--;cx.skip++;return null}
-      uiCount(cx,labels.length);
-      o={type:T,kind:['bar','line','pie'].includes(b.kind)?b.kind:'bar',title:uiStr(b.title,120),unit:uiStr(b.unit,12),labels,series};break;
-    }
+    case'chart':{uiCount(cx);o=uiMkChart(b,cx);if(!o)return null;break}
     case'board':o=uiMkBoard(b,cx);if(!o)return null;break;
     case'image':case'media':
       if(T==='media'&&b.kind&&b.kind!=='image'){cx.skip++;return null} // gallery/video/audio/... come later
@@ -230,7 +277,7 @@ function uiBlock(b,depth,cx){
       uiCount(cx);const items=[],state=['empty','loading','skeleton'].includes(b.state)?b.state:'';
       for(const it of(Array.isArray(b.items)?b.items.slice(0,24):[])){
         if(!it||typeof it!=='object')continue;
-        uiCount(cx);const type=['text','number','badge','progress','ring','status'].includes(it.type)?(it.type==='ring'?'progress':it.type):'text';
+        uiCount(cx);const type=['text','number','badge','progress','ring','status'].includes(it.type)?it.type:'text';
         items.push({k:uiStr(it.k,200),v:uiStr(it.v,UI_MAX.str,'stat value'),type,color:uiColor(it.color),max:Math.max(1e-9,uiNum(it.max,100))});
       }
       if(!items.length&&!state){cx.n--;cx.skip++;return null}
@@ -436,7 +483,7 @@ function uiB(b,key,live){
     }
     case'keyvalue':return'<div class="uikv">'+b.rows.map(r=>'<div class="uik">'+esc(r.k)+'</div><div class="uiv">'+esc(r.v)+'</div>').join('')+'</div>';
     case'alert':return'<div class="uia '+b.style+'" role="note">'+(b.title?'<b>'+esc(b.title)+'</b>':'')+(b.md?'<div>'+mdBlocks(b.md)+'</div>':'')+'</div>';
-    case'progress':{const pc=(b.value/b.max*100).toFixed(1);return'<div class="uipr">'+(b.label?'<div class="uipl">'+esc(b.label)+'</div>':'')+'<div class="uipb" role="progressbar" aria-valuemin="0" aria-valuemax="'+b.max+'" aria-valuenow="'+b.value+'"><i style="width:'+pc+'%"></i></div></div>'}
+    case'progress':{const pc=(b.value/b.max*100).toFixed(1);if(b.style==='ring')return'<div class="uipr uiring">'+uiRingSvg(+pc,'',Math.round(pc)+'%',b.color,b.label||'progress')+(b.label?'<div class="uipl">'+esc(b.label)+'</div>':'')+'</div>';return'<div class="uipr">'+(b.label?'<div class="uipl">'+esc(b.label)+'</div>':'')+'<div class="uipb" role="progressbar" aria-valuemin="0" aria-valuemax="'+b.max+'" aria-valuenow="'+b.value+'"><i style="width:'+pc+'%"></i></div></div>'}
     case'code':return'<div class="code"><div class="cbar">'+(b.lang?'<span class="lang">'+esc(b.lang)+'</span>':'')+'<button type="button" class="cp" aria-label="Copy code">'+ICO_COPY+'</button></div><pre><code>'+(typeof hlOr==='function'?hlOr(b.code,b.lang):esc(b.code))+'</code></pre></div>';
     case'html':return'<div class="uig"><div class="uigi"><b>'+esc(b.title||(b.html?'Demo':uiGName(b.src)))+'</b><small>'+esc(b.html?'inline html':b.src.replace(WS_ROOT+'/',''))+'</small></div><button type="button" class="uib p" data-ua="play" data-b="'+id+'">'+esc(b.label)+'</button></div>';
     case'diagram':return uiDiagramH(b,key,id);
@@ -479,7 +526,8 @@ function uiNice(lo,hi){
 }
 const uiCut=(t,n)=>t.length>n?t.slice(0,n-1)+'.':t;
 function uiChartH(b){
-  const n=b.labels.length,ns=b.series.length,pie=b.kind==='pie';
+  if(UI_CN.includes(b.kind))return uiChartNew(b);
+  const n=b.labels.length,ns=b.series.length,pie=b.kind==='pie'||b.kind==='donut',dn=b.kind==='donut',area=b.kind==='area',stk=area&&b.stacked&&ns>1;
   const head=(b.title||b.unit?'<div class="uct">'+esc(b.title)+(b.unit?' <small>('+esc(b.unit)+')</small>':'')+'</div>':'');
   const aria=ea(b.kind+' chart, '+b.series.map(s=>s.name||'series').join(', ')+', '+n+' points');
   let body='',lg='';
@@ -488,16 +536,20 @@ function uiChartH(b){
     if(tot<=0)return head+'<div class="uierr">Chart ka data khaali hai.</div>';
     let a0=-Math.PI/2,sl='';
     vals.forEach((v,i)=>{
-      if(v<=0)return;const fr=v/tot,a1=a0+fr*2*Math.PI;
-      if(fr>=0.9999)sl+='<circle class="c'+(i%6)+'" cx="100" cy="100" r="88"></circle>';
-      else sl+='<path class="c'+(i%6)+'" d="M100 100L'+uiC(100+88*Math.cos(a0))+' '+uiC(100+88*Math.sin(a0))+'A88 88 0 '+(fr>.5?1:0)+' 1 '+uiC(100+88*Math.cos(a1))+' '+uiC(100+88*Math.sin(a1))+'Z"></path>';
+      if(v<=0)return;const l=b.labels[i],fr=v/tot,a1=a0+fr*2*Math.PI;
+      const tv=dn?uiTv(l+': '+uiF(v)+' ('+(fr*100).toFixed(0)+'%)'):'';
+      if(fr>=0.9999)sl+='<circle class="c'+(i%6)+'"'+tv+' cx="100" cy="100" r="88"></circle>';
+      else sl+='<path class="c'+(i%6)+'"'+tv+' d="M100 100L'+uiC(100+88*Math.cos(a0))+' '+uiC(100+88*Math.sin(a0))+'A88 88 0 '+(fr>.5?1:0)+' 1 '+uiC(100+88*Math.cos(a1))+' '+uiC(100+88*Math.sin(a1))+'Z"></path>';
       a0=a1;
     });
+    if(dn){const ct=b.center||uiF(tot);sl+='<circle class="udh" cx="100" cy="100" r="54"></circle><text class="cm" x="100" y="'+(ct.length>7?106:108)+'" style="font-size:'+(ct.length>7?16:24)+'px">'+esc(ct)+'</text>'}
     body='<svg class="upie" viewBox="0 0 200 200" role="img" aria-label="'+aria+'">'+sl+'</svg>';
     lg='<div class="ulg col">'+b.labels.map((l,i)=>vals[i]>0?'<span><i class="c'+(i%6)+'"></i>'+esc(l)+' <small>'+uiF(vals[i])+' ('+(vals[i]/tot*100).toFixed(0)+'%)</small></span>':'').join('')+'</div>';
   }else{
     const W=360,Hh=210,pl=40,pr=8,pt=14,pb=n>6?54:28;
-    let lo=0,hi=0;b.series.forEach(s=>s.values.forEach(v=>{if(v<lo)lo=v;if(v>hi)hi=v}));
+    let lo=0,hi=0;
+    if(stk){for(let i=0;i<n;i++){let t=0;b.series.forEach(s=>{t+=Math.max(0,s.values[i])});if(t>hi)hi=t}}
+    else b.series.forEach(s=>s.values.forEach(v=>{if(v<lo)lo=v;if(v>hi)hi=v}));
     if(hi===lo)hi=lo+1;
     const nz=uiNice(lo,hi);lo=nz.lo;hi=nz.hi;
     const ph=Hh-pt-pb,y=v=>pt+(1-(v-lo)/(hi-lo))*ph,gw=(W-pl-pr)/n;let g='';
@@ -513,16 +565,133 @@ function uiChartH(b){
         if(showV)g+='<text class="ut v" x="'+uiC(x+bw/2)+'" y="'+uiC(v>=0?top-3:top+h+10)+'" text-anchor="middle">'+uiF(v)+'</text>';
       }));
     }else{
+      const cum=new Array(n).fill(0);let fl='',ln='',dt='';
       b.series.forEach((s,j)=>{
-        const pts=s.values.map((v,i)=>[pl+(i+.5)*gw,y(v)]);
-        g+='<polyline class="l'+(j%6)+'" fill="none" points="'+pts.map(q=>uiC(q[0])+','+uiC(q[1])).join(' ')+'"></polyline>';
-        pts.forEach(q=>{g+='<circle class="c'+(j%6)+'" cx="'+uiC(q[0])+'" cy="'+uiC(q[1])+'" r="3"></circle>'});
+        const tops=s.values.map((v,i)=>stk?cum[i]+Math.max(0,v):v),pts=tops.map((v,i)=>[pl+(i+.5)*gw,y(v)]);
+        if(area){
+          const bots=s.values.map((v,i)=>stk?cum[i]:0);
+          fl+='<path class="ar c'+(j%6)+'" d="M'+pts.map(q=>uiC(q[0])+' '+uiC(q[1])).join('L')+'L'+pts.slice().reverse().map((q,k)=>uiC(q[0])+' '+uiC(y(bots[n-1-k]))).join('L')+'Z"></path>';
+          if(stk)s.values.forEach((v,i)=>{cum[i]+=Math.max(0,v)});
+        }
+        const pl2='<polyline class="l'+(j%6)+'" fill="none" points="'+pts.map(q=>uiC(q[0])+','+uiC(q[1])).join(' ')+'"></polyline>';
+        let dd='';pts.forEach((q,i)=>{dd+='<circle class="c'+(j%6)+'"'+(area?uiTv(b.labels[i]+': '+uiF(s.values[i])+(ns>1?' ('+(s.name||'Series '+(j+1))+')':'')):'')+' cx="'+uiC(q[0])+'" cy="'+uiC(q[1])+'" r="3"></circle>'});
+        if(area){ln+=pl2;dt+=dd}else g+=pl2+dd;
       });
+      if(area)g+=fl+ln+dt; // all fills first, then lines, then dots: a later series never covers an earlier series' dots (they stay tappable)
     }
     body='<svg class="usv" viewBox="0 0 '+W+' '+Hh+'" role="img" aria-label="'+aria+'">'+g+'</svg>';
     if(ns>1)lg='<div class="ulg">'+b.series.map((s,j)=>'<span><i class="c'+(j%6)+'"></i>'+esc(s.name||'Series '+(j+1))+'</span>').join('')+'</div>';
   }
-  return'<div class="ucw">'+head+body+lg+'</div>';
+  return'<div class="ucw">'+head+body+lg+(dn||area?UI_TIP:'')+'</div>';
+}
+// ---- P6a: scatter, radar, heatmap, funnel, gauge, candle (pure SVG; every number through toFixed, every text through esc/ea) ----
+const UI_CN=['scatter','radar','heatmap','funnel','gauge','candle'];
+const UI_TIPD='Value dekhne ke liye tap karo',UI_TIP='<div class="uctip" aria-live="polite">'+UI_TIPD+'</div>';
+const uiTv=t=>' data-tv="'+ea(t)+'"';
+const uiHead=b=>b.title||b.unit?'<div class="uct">'+esc(b.title)+(b.unit?' <small>('+esc(b.unit)+')</small>':'')+'</div>':'';
+const uiLg=b=>b.series&&b.series.length>1?'<div class="ulg">'+b.series.map((s,j)=>'<span><i class="c'+(j%6)+'"></i>'+esc(s.name||'Series '+(j+1))+'</span>').join('')+'</div>':'';
+function uiChartNew(b){
+  const k=b.kind,body=k==='scatter'?uiScatterH(b):k==='radar'?uiRadarH(b):k==='heatmap'?uiHeatH(b):k==='funnel'?uiFunnelH(b):k==='gauge'?uiGaugeH(b):uiCandleH(b);
+  return'<div class="ucw">'+uiHead(b)+body+(k==='gauge'?'':UI_TIP)+'</div>';
+}
+function uiScatterH(b){
+  const W=360,Hh=232,pl=42,pr=10,pt=16,pb=b.xLabel?42:26;
+  let xlo=Infinity,xhi=-Infinity,ylo=Infinity,yhi=-Infinity;
+  b.series.forEach(s=>s.points.forEach(p=>{if(p.x<xlo)xlo=p.x;if(p.x>xhi)xhi=p.x;if(p.y<ylo)ylo=p.y;if(p.y>yhi)yhi=p.y}));
+  if(xhi===xlo)xhi=xlo+1;if(yhi===ylo)yhi=ylo+1;
+  const nx=uiNice(xlo,xhi),ny=uiNice(ylo,yhi);xlo=nx.lo;xhi=nx.hi;ylo=ny.lo;yhi=ny.hi;
+  const pw=W-pl-pr,ph=Hh-pt-pb,X=v=>pl+(v-xlo)/(xhi-xlo)*pw,Y=v=>pt+(1-(v-ylo)/(yhi-ylo))*ph;let g='';
+  const cy=Math.min(10,Math.round((yhi-ylo)/ny.st)),cxn=Math.min(8,Math.round((xhi-xlo)/nx.st));
+  for(let i=0;i<=cy;i++){const t=ylo+i*ny.st,yy=Y(t);g+='<line class="ug" x1="'+pl+'" x2="'+(W-pr)+'" y1="'+uiC(yy)+'" y2="'+uiC(yy)+'"></line><text class="ut" x="'+(pl-4)+'" y="'+uiC(yy+3)+'" text-anchor="end">'+uiF(t)+'</text>'}
+  for(let i=0;i<=cxn;i++){const t=xlo+i*nx.st,xx=X(t);g+='<line class="ug" x1="'+uiC(xx)+'" x2="'+uiC(xx)+'" y1="'+pt+'" y2="'+(Hh-pb)+'"></line><text class="ut" x="'+uiC(xx)+'" y="'+(Hh-pb+13)+'" text-anchor="middle">'+uiF(t)+'</text>'}
+  if(b.xLabel)g+='<text class="ut v" x="'+uiC(pl+pw/2)+'" y="'+(Hh-5)+'" text-anchor="middle">'+esc(b.xLabel)+'</text>';
+  if(b.yLabel)g+='<text class="ut v" x="'+pl+'" y="9" text-anchor="start">'+esc(b.yLabel)+'</text>';
+  b.series.forEach((s,j)=>s.points.forEach(p=>{g+='<circle class="c'+(j%6)+' sp"'+uiTv((s.name?s.name+': ':'')+'('+uiF(p.x)+', '+uiF(p.y)+')')+' cx="'+uiC(X(p.x))+'" cy="'+uiC(Y(p.y))+'" r="4"></circle>'}));
+  return'<svg class="usv" viewBox="0 0 '+W+' '+Hh+'" role="img" aria-label="'+ea('scatter chart, '+b.series.map(s=>s.name||'series').join(', '))+'">'+g+'</svg>'+uiLg(b);
+}
+function uiRadarH(b){
+  const n=b.labels.length,W=300,Hh=262,x0=150,y0=130,R=80;
+  let mx=b.max>0?b.max:0;if(!mx){b.series.forEach(s=>s.values.forEach(v=>{if(v>mx)mx=v}));mx=uiNice(0,mx||1).hi}
+  const an=i=>-Math.PI/2+i*2*Math.PI/n,P=(i,r)=>[x0+r*Math.cos(an(i)),y0+r*Math.sin(an(i))],pp=(r,f)=>Array.from({length:n},(_,i)=>{const q=P(i,r*f(i));return uiC(q[0])+','+uiC(q[1])}).join(' ');
+  let g='';
+  for(let k=1;k<=4;k++)g+='<polygon class="ug rg" points="'+pp(R*k/4,()=>1)+'"></polygon>';
+  for(let i=0;i<n;i++){const q=P(i,R);g+='<line class="ug" x1="'+x0+'" y1="'+y0+'" x2="'+uiC(q[0])+'" y2="'+uiC(q[1])+'"></line>'}
+  g+='<text class="ut" x="'+(x0+4)+'" y="'+(y0-R+11)+'">'+uiF(mx)+'</text><text class="ut" x="'+(x0+4)+'" y="'+(y0-R/2+3)+'">'+uiF(mx/2)+'</text>';
+  b.series.forEach((s,j)=>{
+    g+='<polygon class="rp c'+(j%6)+'" points="'+pp(R,i=>Math.max(0,Math.min(1,s.values[i]/mx)))+'"></polygon>';
+    s.values.forEach((v,i)=>{const q=P(i,R*Math.max(0,Math.min(1,v/mx)));g+='<circle class="c'+(j%6)+'"'+uiTv(b.labels[i]+': '+uiF(v)+(b.series.length>1?' ('+(s.name||'Series '+(j+1))+')':''))+' cx="'+uiC(q[0])+'" cy="'+uiC(q[1])+'" r="3.5"></circle>'});
+  });
+  for(let i=0;i<n;i++){const q=P(i,R+12),c=Math.cos(an(i));g+='<text class="ut v" x="'+uiC(q[0])+'" y="'+uiC(q[1]+3)+'" text-anchor="'+(c>.3?'start':c<-.3?'end':'middle')+'">'+esc(uiCut(b.labels[i],12))+'</text>'}
+  return'<svg class="usv usr" viewBox="0 0 '+W+' '+Hh+'" role="img" aria-label="'+ea('radar chart, '+b.series.map(s=>s.name||'series').join(', ')+', '+n+' axes')+'">'+g+'</svg>'+uiLg(b);
+}
+function uiHeatH(b){
+  const n=b.labels.length,nr=b.series.length,W=360,pl=64,pr=6,pt=22,gw=(W-pl-pr)/n,ch=Math.max(20,Math.min(34,gw)),Hh=pt+nr*ch+4;
+  let lo=Infinity,hi=-Infinity;b.series.forEach(s=>s.values.forEach(v=>{if(v<lo)lo=v;if(v>hi)hi=v}));if(hi===lo)hi=lo+1;
+  const st=Math.max(1,Math.ceil(30/gw));let g='';
+  b.labels.forEach((l,i)=>{if(i%st===0)g+='<text class="ut" x="'+uiC(pl+(i+.5)*gw)+'" y="'+(pt-6)+'" text-anchor="middle">'+esc(uiCut(l,gw>=30?6:5))+'</text>'});
+  b.series.forEach((s,j)=>{
+    g+='<text class="ut v" x="'+(pl-5)+'" y="'+uiC(pt+j*ch+ch/2+3)+'" text-anchor="end">'+esc(uiCut(s.name||'Row '+(j+1),9))+'</text>';
+    s.values.forEach((v,i)=>{g+='<rect class="c0 hc"'+uiTv((s.name||'Row '+(j+1))+', '+b.labels[i]+': '+uiF(v))+' fill-opacity="'+(0.1+0.8*(v-lo)/(hi-lo)).toFixed(2)+'" x="'+uiC(pl+i*gw+.5)+'" y="'+uiC(pt+j*ch+.5)+'" width="'+uiC(Math.max(1,gw-1))+'" height="'+uiC(ch-1)+'" rx="2"></rect>'});
+  });
+  return'<svg class="usv" viewBox="0 0 '+W+' '+Hh+'" role="img" aria-label="'+ea('heatmap, '+nr+' rows, '+n+' columns')+'">'+g+'</svg><div class="uhl"><span>'+uiF(lo)+'</span><i></i><span>'+uiF(hi)+'</span></div>';
+}
+function uiFunnelH(b){
+  const v=b.series[0].values.map(x=>Math.max(0,x)),n=v.length,mx=Math.max.apply(null,v)||1,W=360,rh=34,gp=4,first=v[0]||0;let g='';
+  v.forEach((x,i)=>{
+    const w=Math.max(6,x/mx*(W-8)),top=i*(rh+gp),pct=first>0?(x/first*100).toFixed(0):'0';
+    g+='<rect class="c'+(i%6)+' fn"'+uiTv(b.labels[i]+': '+uiF(x)+(i?' ('+pct+'% of '+b.labels[0]+')':''))+' x="'+uiC((W-w)/2)+'" y="'+top+'" width="'+uiC(w)+'" height="'+rh+'" rx="5"></rect>'
+      +'<text class="ut v fnt" x="'+W/2+'" y="'+(top+rh/2+4)+'" text-anchor="middle">'+esc(uiCut(b.labels[i],18))+' '+uiF(x)+(i&&first>0?' ('+pct+'%)':'')+'</text>';
+  });
+  return'<svg class="usv" viewBox="0 0 '+W+' '+(n*(rh+gp)-gp)+'" role="img" aria-label="'+ea('funnel chart, '+n+' stages')+'">'+g+'</svg>';
+}
+function uiGaugeH(b){
+  const R=80,mn=b.min,mx=b.max,fr=v=>Math.max(0,Math.min(1,(v-mn)/(mx-mn))),pt=(t,r)=>[100-r*Math.cos(t*Math.PI),100-r*Math.sin(t*Math.PI)];
+  const arc=(t0,t1)=>{const a=pt(t0,R),c=pt(t1,R);return'M'+uiC(a[0])+' '+uiC(a[1])+'A'+R+' '+R+' 0 0 1 '+uiC(c[0])+' '+uiC(c[1])};
+  const zn=b.zones.length>0;let g='<path class="gtr" d="'+arc(0,1)+'"></path>',prev=mn;
+  b.zones.forEach(z=>{if(z.to>prev)g+='<path class="gz '+z.color+'" d="'+arc(fr(prev),fr(z.to))+'"></path>';prev=Math.max(prev,z.to)});
+  const zc=b.zones.find(z=>b.value<=z.to)||b.zones[b.zones.length-1],cur=zc&&zc.color!=='grey'?' '+zc.color:'';
+  if(zn){ // ranges stay visible: a needle points at the value (a filled arc would hide the zones)
+    const q=pt(fr(b.value),R-14);
+    g+='<line class="gn" x1="100" y1="100" x2="'+uiC(q[0])+'" y2="'+uiC(q[1])+'"></line><circle class="gh" cx="100" cy="100" r="6"></circle>'
+      +'<text class="gt'+cur+'" x="100" y="128">'+esc(uiF(b.value))+'</text><text class="ut v" x="100" y="145" text-anchor="middle">'+esc(b.label)+'</text>';
+  }else{
+    if(b.value>mn)g+='<path class="gv" d="'+arc(0,fr(b.value))+'"></path>';
+    g+='<text class="gt" x="100" y="94">'+esc(uiF(b.value))+'</text><text class="ut v" x="100" y="113" text-anchor="middle">'+esc(b.label)+'</text>';
+  }
+  g+='<text class="ut" x="20" y="116" text-anchor="middle">'+uiF(mn)+'</text><text class="ut" x="180" y="116" text-anchor="middle">'+uiF(mx)+'</text>';
+  return'<svg class="usv usg" viewBox="0 0 200 '+(zn?150:124)+'" role="img" aria-label="'+ea('gauge, '+uiF(b.value)+' of '+uiF(mx)+(b.label?', '+b.label:''))+'">'+g+'</svg>';
+}
+function uiCandleH(b){
+  const n=b.candles.length,W=360,Hh=220,pl=44,pr=8,pt=14,pb=28;
+  let lo=Infinity,hi=-Infinity;b.candles.forEach(c=>{if(c.l<lo)lo=c.l;if(c.h>hi)hi=c.h});if(hi===lo)hi=lo+1;
+  const nz=uiNice(lo,hi);lo=nz.lo;hi=nz.hi;
+  const ph=Hh-pt-pb,y=v=>pt+(1-(v-lo)/(hi-lo))*ph,gw=(W-pl-pr)/n,bw=Math.max(2,Math.min(14,gw*.62)),st=Math.ceil(n/6);let g='';
+  const cnt=Math.min(10,Math.round((hi-lo)/nz.st));
+  for(let i=0;i<=cnt;i++){const t=lo+i*nz.st,yy=y(t);g+='<line class="ug" x1="'+pl+'" x2="'+(W-pr)+'" y1="'+uiC(yy)+'" y2="'+uiC(yy)+'"></line><text class="ut" x="'+(pl-4)+'" y="'+uiC(yy+3)+'" text-anchor="end">'+uiF(t)+'</text>'}
+  b.candles.forEach((c,i)=>{
+    const x=pl+(i+.5)*gw,up=c.c>=c.o,cl=up?'cu':'cd',top=y(Math.max(c.o,c.c)),bh=Math.max(1.5,Math.abs(y(c.o)-y(c.c)));
+    if(i%st===0&&c.label)g+='<text class="ut" x="'+uiC(x)+'" y="'+(Hh-pb+13)+'" text-anchor="middle">'+esc(uiCut(c.label,6))+'</text>';
+    g+='<line class="wk '+cl+'" x1="'+uiC(x)+'" x2="'+uiC(x)+'" y1="'+uiC(y(c.h))+'" y2="'+uiC(y(c.l))+'"></line>'
+      +'<rect class="'+cl+'"'+uiTv((c.label?c.label+': ':'')+'O '+uiF(c.o)+'  H '+uiF(c.h)+'  L '+uiF(c.l)+'  C '+uiF(c.c))+' x="'+uiC(x-bw/2)+'" y="'+uiC(top)+'" width="'+uiC(bw)+'" height="'+uiC(bh)+'" rx="1"></rect>';
+  });
+  return'<svg class="usv" viewBox="0 0 '+W+' '+Hh+'" role="img" aria-label="'+ea('candlestick chart, '+n+' candles')+'">'+g+'</svg>';
+}
+// ring (progress style:ring, stat type ring): a circle arc from a number, colour only from the 8 whitelisted names
+const UI_RC=2*Math.PI*42;
+function uiRingSvg(pc,cls,txt,color,aria){
+  pc=Math.max(0,Math.min(100,+pc||0));
+  return'<svg class="uirg'+(cls?' '+cls:'')+'" viewBox="0 0 100 100" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.round(pc)+'" aria-label="'+ea(aria||'progress')+'"><circle class="rt" cx="50" cy="50" r="42"></circle>'
+    +(pc>0?'<circle class="rv'+(color?' '+color:'')+'" cx="50" cy="50" r="42" transform="rotate(-90 50 50)" stroke-dasharray="'+(UI_RC*pc/100).toFixed(2)+' '+UI_RC.toFixed(2)+'"></circle>':'')
+    +(txt?'<text class="rx" x="50" y="58">'+esc(txt)+'</text>':'')+'</svg>';
+}
+// tap a chart point/slice/cell/bar: its value shows under the chart (display only, works on frozen widgets too)
+function uiChartTap(e){
+  const el=e.target&&typeof e.target.closest==='function'?e.target.closest('[data-tv]'):null;if(!el)return false;
+  const w=el.closest('.ucw'),tip=w&&w.querySelector('.uctip');if(!tip)return true;
+  const same=el.classList.contains('on');
+  w.querySelectorAll('[data-tv].on').forEach(x=>x.classList.remove('on'));
+  if(same){tip.textContent=UI_TIPD;tip.className='uctip'}else{el.classList.add('on');tip.textContent=el.getAttribute('data-tv');tip.className='uctip v'}
+  return true;
 }
 // ---- diagram (P4): nodes+edges -> layered layout -> inline SVG; a small mermaid flowchart subset is converted to the same nodes+edges ----
 const UI_SHAPES={box:'box',rect:'box',rectangle:'box',round:'round',stadium:'round',pill:'round',start:'round',end:'round',terminal:'round',diamond:'diamond',decision:'diamond',rhombus:'diamond',circle:'circle',ellipse:'circle'};
@@ -723,6 +892,7 @@ function uiStatH(b){
     let v;
     if(it.type==='badge')v='<span class="uibg '+it.color+'">'+esc(it.v)+'</span>';
     else if(it.type==='status')v='<span class="uidot '+it.color+'"></span>'+esc(it.v);
+    else if(it.type==='ring'){const n=Math.max(0,Math.min(it.max,uiNum(it.v,0)));v=uiRingSvg(n/it.max*100,'sm','',it.color==='grey'?'':it.color,it.k)+'<span class="uipn">'+esc(it.v)+'</span>'}
     else if(it.type==='progress'){const n=Math.max(0,Math.min(it.max,uiNum(it.v,0)));v='<div class="uipb sm"><i style="width:'+(n/it.max*100).toFixed(1)+'%"></i></div><span class="uipn">'+esc(it.v)+'</span>'}
     else v=esc(it.v);
     return'<div class="uistr"><span class="uik">'+esc(it.k)+'</span><span class="uiv">'+v+'</span></div>';
@@ -876,6 +1046,7 @@ function uiShClose(){
   if(UI_SH.el){UI_SH.el.hidden=true;const b=UI_SH.el.querySelector('.uishb');if(b)b.textContent=''}
 }
 function uiClick(e){
+    if(uiChartTap(e))return;
     const t=e.target.closest&&e.target.closest('[data-ua]');if(!t||t.disabled)return;
     const w=t.closest('.uiw');if(!w)return;
     const key=w.dataset.ui,live=w.dataset.live==='1',f=uiFind(key);if(!f)return;
@@ -1078,7 +1249,7 @@ function uiGSend(t){
 if(typeof window!=='undefined'&&typeof window.addEventListener==='function')window.addEventListener('message',uiBridge);
 
 // ---------- ui_render tool ----------
-TOOLS.push(fn('ui_render','Show an interactive widget in the chat: buttons, choice (MCQ / options), form (also a multi-step wizard), table (sortable, selectable, paged, badge column), tabs, collapse, stepper, overlay (bottom sheet), menu, input/select/slider/switch, badge, stat, chart, keyvalue, alert, progress, code, card, text (variants). A tap sends its value back as Najeef\'s next message (a new turn for you). Use it when the answer has the shape of a widget: a list with status/rating or a comparison (table + badge column), options, steps or a roadmap (stepper), numbers (chart, stat), a flow (diagram), a form or a setting; chit-chat and short answers stay plain text. One widget per reply. Widget JSON: {v:1, id, title?, keep?, blocks:[...]}. Call rules_read ui for every block type and the action format, rules_read game for chat games (type html), rules_read diagram for flowcharts (type diagram, nodes+edges or mermaid).',{
+TOOLS.push(fn('ui_render','Show an interactive widget in the chat: buttons, choice (MCQ / options), form (also a multi-step wizard), table (sortable, selectable, paged, badge column), tabs, collapse, stepper, overlay (bottom sheet), menu, input/select/slider/switch, badge, stat, chart (bar, line, pie, area, donut, scatter, radar, heatmap, funnel, gauge, candle), keyvalue, alert, progress (bar or ring), code, card, text (variants). A tap sends its value back as Najeef\'s next message (a new turn for you). Use it when the answer has the shape of a widget: a list with status/rating or a comparison (table + badge column), options, steps or a roadmap (stepper), numbers (chart, stat), a flow (diagram), a form or a setting; chit-chat and short answers stay plain text. One widget per reply. Widget JSON: {v:1, id, title?, keep?, blocks:[...]}. Call rules_read ui for every block type and the action format, rules_read game for chat games (type html), rules_read diagram for flowcharts (type diagram, nodes+edges or mermaid).',{
   v:{type:'integer',description:'always 1'},
   id:{type:'string',description:'a-z 0-9 and dash, max 32. The same id again replaces the older widget.'},
   title:{type:'string'},
@@ -1098,6 +1269,7 @@ function uiNote(ui){
     else if(b.type==='diagram')bits.push('diagram '+b.nodes.length+' nodes: '+b.nodes.slice(0,6).map(n=>n.label).join(', ').slice(0,90));
     else if(b.type==='badge')bits.push('badges['+b.items.map(i=>i.label).join(' | ').slice(0,100)+']');
     else if(b.type==='stat')bits.push('stat '+b.items.length+' items');
+    else if(b.type==='chart')bits.push('chart '+b.kind);
     else if(b.type==='card'){walk(b.body);walk(b.footer)}
     else if(b.type==='tabs'){bits.push('tabs['+b.tabs.map(t=>t.label).join(' | ').slice(0,100)+']');b.tabs.forEach(t=>walk(t.body))}
     else if(b.type==='collapse'){bits.push('collapse['+b.items.map(t=>t.title).join(' | ').slice(0,100)+']');b.items.forEach(t=>walk(t.body))}

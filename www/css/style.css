@@ -688,3 +688,20 @@ html.vlive .cwc{z-index:9}
 .tlr.k-think.xo .tck{transform:rotate(90deg)}
 .tlr.k-think.xo .tlt{display:block;overflow:visible;-webkit-line-clamp:unset;white-space:pre-wrap}
 .tld{margin:0}
+
+/* Rich UI P6a (1.64000.0): area, donut, scatter, radar, heatmap, funnel, gauge, candle, ring, tap-to-read value */
+.usv .ar{fill-opacity:.22;stroke:none;pointer-events:none}.upie .udh{fill:var(--surface);stroke:none}.upie .cm{fill:var(--text);font-weight:600;text-anchor:middle}
+.usv text,.upie text{pointer-events:none}.usv [data-tv],.upie [data-tv]{cursor:pointer}.usv circle[data-tv]{stroke:transparent;stroke-width:14}.upie path[data-tv],.upie circle.c0[data-tv],.upie circle.c1[data-tv],.upie circle.c2[data-tv],.upie circle.c3[data-tv],.upie circle.c4[data-tv],.upie circle.c5[data-tv]{stroke:var(--surface);stroke-width:1.5}
+.usv [data-tv].on,.upie [data-tv].on{stroke:var(--text);stroke-width:2.5}
+.uctip{min-height:20px;font-size:13px;line-height:1.4;color:var(--muted);text-align:center;word-break:break-word}.uctip.v{color:var(--text);font-weight:600}
+.usv .sp{fill-opacity:.85}.usv polygon.ug{fill:none}.usv .rp{fill-opacity:.18;stroke-width:2;stroke-linejoin:round}.usv .usr,.usv.usr{max-width:340px;align-self:center}
+.usv .rp.c0{stroke:var(--ch0)}.usv .rp.c1{stroke:var(--ch1)}.usv .rp.c2{stroke:var(--ch2)}.usv .rp.c3{stroke:var(--ch3)}.usv .rp.c4{stroke:var(--ch4)}.usv .rp.c5{stroke:var(--ch5)}
+.usv .hc{stroke:none}.usv .fn{fill-opacity:.5}.usv .fnt{font-size:12px}
+.uhl{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}.uhl i{flex:1;height:8px;border-radius:99px;background:linear-gradient(to right,color-mix(in srgb,var(--ch0) 10%,transparent),var(--ch0));border:1px solid var(--border)}
+.usv.usg{width:76%;max-width:270px;align-self:center}.usv .gtr{fill:none;stroke:var(--border);stroke-width:16;stroke-linecap:round}.usv .gz{fill:none;stroke:var(--bd-grey);stroke-width:16;opacity:.9}.usv .gn{stroke:var(--text);stroke-width:3.5;stroke-linecap:round}.usv .gh{fill:var(--text)}.usv .gv{fill:none;stroke:var(--accent);stroke-width:16;stroke-linecap:round}.usv .gt{fill:var(--text);font-size:26px;font-weight:600;text-anchor:middle}.usv .gt.red{fill:var(--bd-red)}.usv .gt.green{fill:var(--bd-green)}.usv .gt.blue{fill:var(--bd-blue)}.usv .gt.grey{fill:var(--bd-grey)}.usv .gt.yellow{fill:var(--bd-yellow)}.usv .gt.orange{fill:var(--bd-orange)}.usv .gt.purple{fill:var(--bd-purple)}.usv .gt.teal{fill:var(--bd-teal)}
+.usv .gz.red{stroke:var(--bd-red)}.usv .gv.red{stroke:var(--bd-red)}.usv .gz.green{stroke:var(--bd-green)}.usv .gv.green{stroke:var(--bd-green)}.usv .gz.blue{stroke:var(--bd-blue)}.usv .gv.blue{stroke:var(--bd-blue)}.usv .gz.grey{stroke:var(--bd-grey)}.usv .gv.grey{stroke:var(--bd-grey)}.usv .gz.yellow{stroke:var(--bd-yellow)}.usv .gv.yellow{stroke:var(--bd-yellow)}.usv .gz.orange{stroke:var(--bd-orange)}.usv .gv.orange{stroke:var(--bd-orange)}.usv .gz.purple{stroke:var(--bd-purple)}.usv .gv.purple{stroke:var(--bd-purple)}.usv .gz.teal{stroke:var(--bd-teal)}.usv .gv.teal{stroke:var(--bd-teal)}
+.usv .cu{fill:var(--bd-green);stroke:var(--bd-green);stroke-width:1}.usv .cd{fill:var(--bd-red);stroke:var(--bd-red);stroke-width:1}.usv .wk{stroke-width:1.5}.usv rect.cu[data-tv].on,.usv rect.cd[data-tv].on{stroke:var(--text)}
+.uiring{display:flex;align-items:center;gap:14px}.uirg{width:104px;height:104px;display:block;flex:none}.uirg.sm{width:40px;height:40px;display:inline-block;vertical-align:middle;margin-right:8px}
+.uirg .rt{fill:none;stroke:var(--border);stroke-width:12}.uirg .rv{fill:none;stroke:var(--accent);stroke-width:12;stroke-linecap:round}.uirg .rx{fill:var(--text);font-size:24px;font-weight:600;text-anchor:middle}
+.uirg .rv.red{stroke:var(--bd-red)}.uirg .rv.green{stroke:var(--bd-green)}.uirg .rv.blue{stroke:var(--bd-blue)}.uirg .rv.grey{stroke:var(--bd-grey)}.uirg .rv.yellow{stroke:var(--bd-yellow)}.uirg .rv.orange{stroke:var(--bd-orange)}.uirg .rv.purple{stroke:var(--bd-purple)}.uirg .rv.teal{stroke:var(--bd-teal)}
+.uistr .uirg.sm+.uipn{display:inline-block;min-width:3.2em;text-align:right}
