@@ -1,4 +1,4 @@
-// 1.64000.0: P6a checks in section 8c. 1.46000.0: P5 checks at the end of section 8b. 1.38000.0 Rich UI (P1): validator, renderer (escaping), ```ui fences, live/frozen/replace, ui_render tool + loop, taps (send/copy/sort/form), rules. Run: cd www && node ../tests/sim-ui.js
+// 1.65000.0: P6b checks in section 8d. 1.64000.0: P6a checks in section 8c. 1.46000.0: P5 checks at the end of section 8b. 1.38000.0 Rich UI (P1): validator, renderer (escaping), ```ui fences, live/frozen/replace, ui_render tool + loop, taps (send/copy/sort/form), rules. Run: cd www && node ../tests/sim-ui.js
 const vm=require('vm'),fs=require('fs');
 const els={},handlers={};
 const mk=sel=>{const o={value:'',style:{},dataset:{},options:[],classList:{add(){},remove(){},toggle(){},contains(){return false}},addEventListener(t,f){const k=sel+':'+t,pv=handlers[k];handlers[k]=pv?async e=>{await pv(e);await f(e)}:f},insertAdjacentHTML(){},querySelector(){return mk('x')},closest(){return null},appendChild(){},remove(){},select(){},click(){},focus(){},set onclick(f){handlers[sel+':click']=f},set onchange(f){},scrollHeight:0,scrollTop:0,disabled:false,textContent:'',srcdoc:''};let h='';Object.defineProperty(o,'innerHTML',{get(){return h},set(v){h=v;if(sel==='#prov')o.options=v.split('<option').slice(1)}});return o};
@@ -384,10 +384,10 @@ const lastUser=()=>{const h=getH();for(let k=h.length-1;k>=0;k--)if(h[k].role===
  // ---- rev-2 names as aliases
  r=V({v:1,blocks:[{type:'button',items:[{label:'A',variant:'primary',action:{type:'send',value:'a'}},{label:'B',variant:'danger'},{label:'C',variant:'ghost'},{label:'D',variant:'fab'},{label:'E',style:'primary'}]}]});
  ok(r.ok&&r.ui.blocks[0].type==='buttons'&&r.ui.blocks[0].items.map(i=>i.style).join()==='primary,danger,secondary,secondary,primary','alias: button {variant} = buttons {style}');
- r=V({v:1,blocks:[{type:'media',kind:'image',src:'work/a.png'},{type:'media',src:'gen:x1'},{type:'media',kind:'gallery',src:'work/a.png'},{type:'media',kind:'video',src:'work/a.mp4'},{type:'text',md:'t'}]});
- ok(r.ok&&r.ui.blocks.filter(b=>b.type==='image').length===2&&r.ui.skipped===2,'alias: media {kind:image} = image; other media kinds are skipped (later phase)');
- r=V({v:1,blocks:[{type:'canvas',kind:'game',src:'ui/snake.html',height:300},{type:'canvas',src:'ui/x.html'},{type:'canvas',kind:'board',rows:['X.O']},{type:'canvas',kind:'scene3d',src:'ui/x.html'},{type:'canvas',kind:'draw'},{type:'canvas',kind:'game',html:'<b>hi</b>'}]});
- ok(r.ok&&r.ui.blocks.map(b=>b.type).join()==='html,html,board,html'&&r.ui.skipped===2&&r.ui.blocks[3].html==='<b>hi</b>','alias: canvas game > html (file or inline), canvas board > board, other kinds skipped');
+ r=V({v:1,blocks:[{type:'media',kind:'image',src:'work/a.png'},{type:'media',src:'gen:x1'},{type:'text',md:'t'}]});
+ ok(r.ok&&r.ui.blocks.filter(b=>b.type==='image').length===2&&r.ui.skipped===0,'alias: media {kind:image} (or no kind) = image');r=V({v:1,blocks:[{type:'media',kind:'hologram',src:'work/a.png'}]});ok(!r.ok&&/media kind hologram/.test(r.err),'media with an unknown kind: clear error listing the kinds');
+ r=V({v:1,blocks:[{type:'canvas',kind:'game',src:'ui/snake.html',height:300},{type:'canvas',src:'ui/x.html'},{type:'canvas',kind:'board',rows:['X.O']},{type:'canvas',kind:'game',html:'<b>hi</b>'}]});
+ ok(r.ok&&r.ui.blocks.map(b=>b.type).join()==='html,html,board,html'&&r.ui.blocks[3].html==='<b>hi</b>','alias: canvas game > html (file or inline), canvas board > board');r=V({v:1,blocks:[{type:'canvas',kind:'scene3d',src:'ui/x.html'}]});ok(!r.ok&&/scene3d.*html file/.test(r.err),'canvas with a kind we do not draw (terminal, map, 3D): error that says use an html file');
  // ---- inline html identity / panel
  const i1=V({v:1,blocks:[{type:'html',html:'<b>one</b>',title:'Demo A'}]}).ui.blocks[0],i2=V({v:1,blocks:[{type:'html',html:'<b>one</b>'}]}).ui.blocks[0],i3=V({v:1,blocks:[{type:'html',html:'<b>two</b>'}]}).ui.blocks[0];
  ok(i1.src===i2.src&&i1.src!==i3.src,'inline html: same html = same identity, different html = different');
@@ -562,7 +562,7 @@ const lastUser=()=>{const h=getH();for(let k=h.length-1;k>=0;k--)if(h[k].role===
  ok(t('ruleAreas')('wizard form do').indexOf('ui')>=0&&t('ruleAreas')('tabs me dikhao').indexOf('ui')>=0&&t('ruleAreas')('badge laga ke dikha').indexOf('ui')>=0,'keywords wizard / tabs / badge add the ui rules');
  ok(/tabs|collapse|stepper|overlay/.test(JSON.stringify(t('TOOLS').find(x=>x.function.name==='ui_render'))),'ui_render tool text lists the P5 blocks');
  t("S.ui={}");setH([{role:'user',content:'game flowchart diagram wizard form banao'}]);const rb=t('rulesBlock')();ok(rb.indexOf('WIDGETS')>=0,'game + diagram + ui rules together still include the ui area (cap)');
- ok(t('RULES_VER')==='2026-12-07.1','RULES_VER bumped');
+ ok(t('RULES_VER')==='2026-12-08.1','RULES_VER bumped');
  // ---- 1.47000.0 use-case system
  t("S.ui={}");
  const UH=t('uiHint')();
@@ -577,7 +577,7 @@ const lastUser=()=>{const h=getH();for(let k=h.length-1;k>=0;k--)if(h[k].role===
  // injected into the system message of a tool turn, and only when Rich UI is on
  const CJ2=require('fs').readFileSync('js/chat.js','utf8');ok(/uiHint\(\)/.test(CJ2)&&CJ2.indexOf('uiHint')>CJ2.indexOf('rulesBlock()'),'chat.js adds the hint right after the rules block');
  ok(/answer has the shape/.test(JSON.stringify(t('TOOLS').find(x=>x.function.name==='ui_render')))&&!/only when tapping beats typing/.test(JSON.stringify(t('TOOLS').find(x=>x.function.name==='ui_render'))),'ui_render tool text follows the use-case idea');
- const sz=t('RULES.ui').length+t('RULES.game').length+t('RULES.diagram').length;ok(sz<11000,'ui + game + diagram rules together fit the 11000 cap ('+sz+')');
+ const sz=t('RULES.ui').length+t('RULES.game').length+t('RULES.diagram').length;ok(sz<12500,'ui + game + diagram rules together fit the 12500 cap ('+sz+')');
  // ---- 8c. P6a (1.64000.0): chart kinds area donut scatter radar heatmap funnel gauge candle + ring + tap-to-read
  {
   const L=['Jan','Feb','Mar','Apr'],S2=[{name:'A',values:[1,3,2,5]},{name:'B',values:[2,1,4,3]}];
@@ -659,6 +659,128 @@ const lastUser=()=>{const h=getH();for(let k=h.length-1;k>=0;k--)if(h[k].role===
   {const ru=t('RULES.ui');for(const w of ['area','donut','scatter','radar','heatmap','funnel','gauge','candle','ring'])ok(new RegExp('\\b'+w+'\\b').test(ru),'RULES.ui mentions '+w);
    ok(/candle/.test(JSON.stringify(t('TOOLS').find(x=>x.function.name==='ui_render'))),'ui_render tool lists the new chart kinds');
    for(const m of ['donut chart me dikhao','height vs weight scatter','radar chart do','heatmap banao','sales funnel','battery gauge','candle chart','area chart'])ok(/WIDGETS/.test((setH([{role:'user',content:m}]),t('rulesBlock')())),'keyword adds ui rules: '+m)}
+ }
+ // ---- 8d. P6b (1.65000.0): gallery, avatar, file, audio (+waveform), video, canvas aliases
+ {
+  const WR='/sdcard/Chaman/',FSM={};FSM[WR+'media/a.mp3']={size:1200000};FSM[WR+'media/b.m4a']={size:800000};FSM[WR+'media/big.mp4']={size:9000000};FSM[WR+'media/c.mp4']={size:2500000};FSM[WR+'docs/r.pdf']={size:152000};FSM[WR+'media/huge.mp3']={size:50000};
+  const calls=[];let rejRead=null;const oldNat=ctx.Capacitor.nativePromise;
+  ctx.Capacitor.nativePromise=async(pl,m,o)=>{
+   if(pl==='Files'&&m==='stat'){calls.push('stat '+o.path);const f=FSM[o.path];return{exists:!!f,dir:false,size:f?f.size:0}}
+   if(pl==='Files'&&m==='readB64'&&/\.(mp3|m4a|mp4)$/.test(o.path)){calls.push('read '+o.path);if(rejRead&&o.path===rejRead)throw Object.assign(new Error('File bahut badi'),{code:'TOO_BIG'});return{b64:'AAAAAAAA',mime:'application/octet-stream',bytes:6}}
+   return oldNat(pl,m,o);
+  };
+  ctx.atob=s=>Buffer.from(s,'base64').toString('binary');
+  let nb=0;ctx.URL={createObjectURL:()=>'blob:fake'+(++nb),revokeObjectURL(){}};ctx.Blob=class{constructor(a,o){this.type=o&&o.type}};
+  const AEV=[];class FakeAudio{constructor(){this.ev={};this.currentTime=0;this.duration=NaN;this.ended=false;this.src='';this.paused=true;AEV.push(this)}
+   addEventListener(n,f){(this.ev[n]=this.ev[n]||[]).push(f)} fire(n){(this.ev[n]||[]).forEach(f=>f())}
+   play(){this.paused=false;this.duration=100;this.fire('loadedmetadata');this.fire('play');return Promise.resolve()} pause(){this.paused=true;this.fire('pause')}}
+  ctx.Audio=FakeAudio;
+  const tick=async(n)=>{for(let i=0;i<(n||6);i++)await new Promise(x=>setTimeout(x,0))};
+  const HT=k=>t('(r)=>uiW(r.ui,"1:0","live")')(k);
+  const VB=b=>V({v:1,blocks:[b]});
+  const SM={
+   gallery:{type:'media',kind:'gallery',height:120,items:[{src:'media/p1.png',caption:'Pehli <b>'},'media/p2.jpg',{src:'gen:abc1'}]},
+   avatar:{type:'avatar',name:'Najeef Khan',sub:'Developer',size:'lg'},
+   file:{type:'media',kind:'file',src:'docs/r.pdf',desc:'Report'},
+   audio:{type:'audio',src:'media/a.mp3',title:'Voice note'},
+   wave:{type:'waveform',src:'media/b.m4a',title:'Gaana'},
+   peaks:{type:'media',kind:'audio',src:'media/b.m4a',peaks:[2,4,1,0]},
+   video:{type:'video',src:'media/c.mp4',title:'Clip'}
+  };
+  const R7={};for(const k in SM){const r=VB(SM[k]);R7[k]=r;ok(r.ok&&r.ui.blocks.length===1,'P6b '+k+': accepted'+(r.ok?'':' ('+r.err+')'))}
+  for(const k in SM){const c=R7[k].ok?R7[k].ui.blocks[0]:null,r2=c?VB(JSON.parse(JSON.stringify(c))):{ok:false};ok(r2.ok&&JSON.stringify(r2.ui.blocks)===JSON.stringify(R7[k].ui.blocks),'P6b '+k+': survives clean -> validate again')}
+  ok(R7.gallery.ui.blocks[0].items.length===3&&R7.gallery.ui.blocks[0].items[0].src===WR+'media/p1.png'&&R7.gallery.ui.blocks[0].items[2].src==='gen:abc1'&&R7.gallery.ui.blocks[0].height===120,'gallery: strings and objects accepted, paths resolved, gen: kept');
+  ok(R7.wave.ui.blocks[0].type==='audio'&&R7.wave.ui.blocks[0].wave===true&&R7.audio.ui.blocks[0].wave===false,'waveform = audio with wave:true');
+  ok(JSON.stringify(R7.peaks.ui.blocks[0].peaks)==='[0.5,1,0.25,0]'&&R7.peaks.ui.blocks[0].wave===true,'peaks are normalised to 0..1 and switch the bars on');
+  // errors the AI can read
+  const bad=(b,re,l)=>{const r=VB(b);ok(!r.ok&&re.test(r.err||''),'error: '+l+' ('+(r.err||'ok')+')')};
+  bad({type:'gallery',items:[]},/gallery/,'gallery without items');
+  bad({type:'gallery',items:[{src:'notes/x.png'},{src:'http://x/y.png'},{src:'../a.png'}]},/gallery/,'gallery with only bad src (notes, url, ..)');
+  bad({type:'avatar'},/avatar/,'avatar without name or src');
+  bad({type:'file',src:'notes/diary.txt'},/file/,'file inside notes/');
+  bad({type:'audio',src:'media/a.txt'},/audio.*mp3/,'audio with a non-audio file');
+  bad({type:'audio',src:'https://x.com/a.mp3'},/audio/,'audio with a url');
+  bad({type:'video',src:'media/a.mp3'},/video.*mp4/,'video with an audio file');
+  bad({type:'audio',src:'../../etc/a.mp3'},/audio/,'audio with ..');
+  ok(VB({type:'avatar',name:'Ali',src:'notes/x.png'}).ok&&VB({type:'avatar',name:'Ali',src:'notes/x.png'}).ui.blocks[0].src==='','avatar: a bad src is dropped, initials stay');
+  // limits
+  ok(VB({type:'gallery',items:Array.from({length:20},(_,i)=>({src:'media/p'+i+'.png'}))}).ui.blocks[0].items.length===12,'gallery: 12 max');
+  ok(VB({type:'audio',src:'media/a.mp3',peaks:Array.from({length:100},(_,i)=>i+1)}).ui.blocks[0].peaks.length===64,'audio: 64 peaks max');
+  // avatar render
+  let h=HT(R7.avatar);ok(/class="uiav lg c\d"><span>NK<\/span>/.test(h)&&/<b>Najeef Khan<\/b>/.test(h)&&/<small>Developer<\/small>/.test(h),'avatar: initials NK, big size, name and sub');
+  h=HT(VB({type:'avatar',name:'نجيف خان'}));ok(/<span>ن\u062e<\/span>|<span>نخ<\/span>/.test(h),'avatar: initials work for Urdu/Arabic names (first letter of each word)');
+  h=HT(VB({type:'avatar',name:'<img src=x onerror=1> Ali'}));ok(!/<img/.test(h)&&/&lt;img/.test(h),'avatar: name is escaped');
+  ok(HT(VB({type:'avatar',name:'Ali'}))===HT(VB({type:'avatar',name:'Ali'}))&&/uiav md c\d/.test(HT(VB({type:'avatar',name:'Ali'}))),'avatar: same name = same colour, default size md');
+  // gallery render + picture loading
+  h=HT(R7.gallery);ok((h.match(/<figure/g)||[]).length===3&&/class="uiimg ph" data-isrc=/.test(h)&&/Pehli &lt;b&gt;/.test(h)&&/Image nahi mili/.test(h),'gallery: 3 cells, loading placeholders, caption escaped, missing gen: image says so');
+  await tick();h=HT(R7.gallery);ok((h.match(/<img src="data:image\/png;base64,AAAA"/g)||[]).length===2&&/style="height:120px"/.test(h),'gallery: after loading the pictures show (height 120)');
+  // file chip
+  h=HT(R7.file);ok(/class="uifile" data-msrc=/.test(h)&&/class="uifi pdf">PDF</.test(h)&&/<b>r\.pdf<\/b>/.test(h)&&!/KB/.test(h),'file chip: type box PDF, name, size not known yet');
+  await tick();h=HT(R7.file);ok(/<small>148 KB \u00b7 Report<\/small>/.test(h),'file chip: size from native stat + desc ('+(h.match(/<small>[^<]*/)||[''])[0]+')');
+  FSM[WR+'docs/gone.zip']=undefined;delete FSM[WR+'docs/gone.zip'];
+  const rg=VB({type:'file',src:'docs/gone.zip',name:'<x>'});HT(rg);await tick();h=HT(rg);ok(/file nahi mili/.test(h)&&/class="uifi zip"/.test(h)&&/&lt;x&gt;/.test(h),'file chip: missing file says so, name escaped');
+  // audio render (not played yet)
+  HT(R7.audio);await tick();h=HT(R7.audio);ok(/data-ua="aplay"/.test(h)&&/class="uiasb" data-ua="aseek"/.test(h)&&/<b>Voice note<\/b>/.test(h)&&/1\.1 MB/.test(h)&&!/disabled/.test(h)&&/data-st="idle"/.test(h),'audio: play button, seek bar, title, size line');
+  h=HT(R7.wave);ok((h.match(/<i style="height:43%"><\/i>/g)||[]).length===48&&/class="uiwv"/.test(h),'waveform without peaks: 48 even bars (nothing made up)');
+  h=HT(R7.peaks);ok((h.match(/<i[ >]/g)||[]).length===4&&/height:100%/.test(h)&&/height:12%/.test(h),'waveform with peaks: one bar per peak, heights from the numbers');
+  const bigA=VB({type:'audio',src:'media/big.mp4'.replace('mp4','mp3')});FSM[WR+'media/big.mp3']={size:9000000};HT(bigA);await tick();h=HT(bigA);ok(/disabled/.test(h)&&/File bahut badi \(8\.6 MB, max 6 MB\)/.test(h),'audio: bigger than 6 MB = disabled with the reason');
+  // engine: one global player (fake Audio)
+  setH([{role:'user',content:'x'},{role:'assistant',local:1,content:'',aiNote:'w',ui:JSON.parse(JSON.stringify(R7.audio.ui))}]);
+  {const f=t('uiFind')('1:0'),bid=Object.keys(f.ix).find(k=>f.ix[k].type==='audio');
+   await tap(fakeW('1:0',true),'aplay',bid,0);await tick(10);
+   const UA=()=>t('UI_AU');
+   ok(UA().src===WR+'media/a.mp3'&&UA().st==='play'&&/^blob:fake/.test(UA().url)&&AEV.length===1,'play: file loaded once into a blob URL, player starts ('+UA().st+')');
+   ok(calls.filter(c=>c==='read '+WR+'media/a.mp3').length===1,'play: file read from native exactly once');
+   await tap(fakeW('1:0',false),'aplay',bid,0);await tick();ok(UA().st==='pause'&&AEV[0].paused,'tap again (even on a frozen widget): pause');
+   await tap(fakeW('1:0',true),'aplay',bid,0);await tick();ok(UA().st==='play'&&calls.filter(c=>c==='read '+WR+'media/a.mp3').length===1,'tap again: resumes without reading the file again');
+   // seek: tap on the bar at 25 %
+   const seekEv=(frac)=>{const el={dataset:{ua:'aseek',b:String(bid),i:'0'},disabled:false,getBoundingClientRect:()=>({left:10,width:200}),closest:q=>q==='.uiw'?fakeW('1:0',true):q==='[data-ua]'?el:null};return handlers['#chat:click']({target:{closest:q=>el.closest(q)},clientX:10+200*frac})};
+   AEV[0].duration=100;await seekEv(0.25);await tick();ok(Math.abs(AEV[0].currentTime-25)<0.01&&UA().st==='play','seek bar tap at 25% = 0:25 of 1:40');
+   // sync: the visible player follows the global state
+   const aut={textContent:''},fill={style:{}},sl={attrs:{},setAttribute(k,v){this.attrs[k]=v}};
+   const el1={dataset:{msrc:WR+'media/a.mp3',st:''},closest:()=>null,querySelector:q=>q==='.aut'?aut:q==='.uiasb i'?fill:q==='[role=slider]'?sl:null,querySelectorAll:()=>[]};
+   ctx.document.querySelectorAll=s=>/uiau/.test(s)?[el1]:[el1];AEV[0].currentTime=30;t('uiAuSync')();
+   ok(aut.textContent==='0:30 / 1:40'&&fill.style.width==='30.0%'&&el1.dataset.st==='play'&&sl.attrs['aria-valuenow']==='30','sync: time text, bar width, state and aria follow the player');
+   // another file stops this one
+   const B2=VB({type:'audio',src:'media/b.m4a'});setH([{role:'user',content:'x'},{role:'assistant',local:1,content:'',aiNote:'w',ui:JSON.parse(JSON.stringify(B2.ui))}]);
+   const f2=t('uiFind')('1:0'),bid2=Object.keys(f2.ix).find(k=>f2.ix[k].type==='audio');
+   await tap(fakeW('1:0',true),'aplay',bid2,0);await tick(10);
+   ok(UA().src===WR+'media/b.m4a'&&UA().st==='play'&&el1.dataset.st==='idle','starting another audio takes over the player; the first one goes back to idle');
+   // ended
+   AEV[0].ended=true;AEV[0].fire('ended');ok(UA().st==='idle'&&AEV[0].currentTime===0,'ended: back to idle at 0:00');
+   // read fails with TOO_BIG
+   FSM[WR+'media/huge.mp3']={size:50000};rejRead=WR+'media/huge.mp3';
+   const H3=VB({type:'audio',src:'media/huge.mp3'});setH([{role:'user',content:'x'},{role:'assistant',local:1,content:'',aiNote:'w',ui:JSON.parse(JSON.stringify(H3.ui))}]);
+   const f3=t('uiFind')('1:0'),bid3=Object.keys(f3.ix).find(k=>f3.ix[k].type==='audio');
+   await tap(fakeW('1:0',true),'aplay',bid3,0);await tick(10);
+   ok(UA().st==='err'&&/bahut badi/.test(UA().err)&&/bahut badi/.test(t('uiAuLine')(WR+'media/huge.mp3')),'read fails (too big): error line, no crash');
+   // a file over 6 MB per stat is never read
+   const nr=calls.filter(c=>/^read /.test(c)).length;const BB=bigA;setH([{role:'user',content:'x'},{role:'assistant',local:1,content:'',aiNote:'w',ui:JSON.parse(JSON.stringify(BB.ui))}]);
+   const f4=t('uiFind')('1:0'),bid4=Object.keys(f4.ix).find(k=>f4.ix[k].type==='audio');await tap(fakeW('1:0',true),'aplay',bid4,0);await tick();
+   ok(calls.filter(c=>/^read /.test(c)).length===nr,'over 6 MB: not even tried');
+   delete ctx.document.querySelectorAll;
+  }
+  // video
+  setH([{role:'user',content:'x'},{role:'assistant',local:1,content:'',aiNote:'w',ui:JSON.parse(JSON.stringify(R7.video.ui))}]);
+  h=HT(R7.video);await tick();h=HT(R7.video);ok(/class="uivid ph"/.test(h)&&/data-ua="vload"/.test(h)&&/Video chalao \(2\.4 MB\)/.test(h)&&/<b class="uivt">Clip<\/b>/.test(h)&&!/<video/.test(h),'video: placeholder with play button and size, nothing loaded yet');
+  {const f=t('uiFind')('1:0'),bid=Object.keys(f.ix).find(k=>f.ix[k].type==='video');
+   await tap(fakeW('1:0',false),'vload',bid,0);await tick(10);
+   h=HT(R7.video);ok(/<video controls playsinline preload="metadata" autoplay src="blob:fake\d+"/.test(h),'video: after tap the player appears (own controls), autoplay once');
+   h=HT(R7.video);ok(/<video controls/.test(h)&&!/autoplay/.test(h),'video: a later re-render does not autoplay again');}
+  h=HT(VB({type:'video',src:'media/big.mp4'}));await tick();h=HT(VB({type:'video',src:'media/big.mp4'}));ok(/disabled/.test(h)&&/bahut badi/.test(h),'video over 6 MB: button disabled with the reason');
+  // escaping
+  {const r=VB({type:'file',src:'docs/x" onmouseover="1.pdf',name:'"><script>x</script>',desc:'<i>'});const eh=HT(r);ok(r.ok&&!/<script/.test(eh)&&!/" onmouseover="/.test(eh),'P6b: file name, desc and src attribute are escaped')}
+  // canvas aliases
+  {let r=VB({type:'canvas',kind:'chart',chart:'donut',labels:['a','b'],series:[{values:[1,2]}]});ok(r.ok&&r.ui.blocks[0].type==='chart'&&r.ui.blocks[0].kind==='donut','canvas kind chart + chart:donut = a chart');
+   r=VB({type:'canvas',kind:'diagram',nodes:[{id:'a',label:'A'},{id:'b',label:'B'}],edges:[{from:'a',to:'b'}]});ok(r.ok&&r.ui.blocks[0].type==='diagram'&&r.ui.blocks[0].nodes.length===2,'canvas kind diagram = a diagram');
+   r=VB({type:'canvas',kind:'chart',labels:['a'],series:[{values:[1]}]});ok(r.ok&&r.ui.blocks[0].kind==='bar','canvas kind chart without chart: bar');
+   for(const k of['terminal','map','3d'])bad({type:'canvas',kind:k},new RegExp(k+'.*html'),'canvas '+k)}
+  // rules + keywords
+  {const ru=t('RULES.ui');for(const w of['gallery','avatar','audio','waveform','video','file','6 MB'])ok(ru.indexOf(w)>=0,'RULES.ui mentions '+w);
+   ok(/gallery/.test(JSON.stringify(t('TOOLS').find(x=>x.function.name==='ui_render'))),'ui_render tool lists the media kinds');
+   ok(/WIDGETS/.test((setH([{role:'user',content:'photo gallery banao'}]),t('rulesBlock')())),'keyword adds ui rules: gallery');
+   ok(!/WIDGETS/.test((setH([{role:'user',content:'youtube video download karo aur audio nikalo'}]),t('rulesBlock')())),'plain video/audio talk does not drag the widget rules in')}
+  ctx.Capacitor.nativePromise=oldNat;delete ctx.Audio;
  }
  // ---- 9. switch off
  t("S.ui={off:true}");o=t('fmt')('```ui\n'+F+'\n```');ok(/<pre>/.test(o)&&/off hai/.test(o),'Rich UI off: fence stays code');

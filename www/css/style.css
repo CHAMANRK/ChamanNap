@@ -705,3 +705,24 @@ html.vlive .cwc{z-index:9}
 .uirg .rt{fill:none;stroke:var(--border);stroke-width:12}.uirg .rv{fill:none;stroke:var(--accent);stroke-width:12;stroke-linecap:round}.uirg .rx{fill:var(--text);font-size:24px;font-weight:600;text-anchor:middle}
 .uirg .rv.red{stroke:var(--bd-red)}.uirg .rv.green{stroke:var(--bd-green)}.uirg .rv.blue{stroke:var(--bd-blue)}.uirg .rv.grey{stroke:var(--bd-grey)}.uirg .rv.yellow{stroke:var(--bd-yellow)}.uirg .rv.orange{stroke:var(--bd-orange)}.uirg .rv.purple{stroke:var(--bd-purple)}.uirg .rv.teal{stroke:var(--bd-teal)}
 .uistr .uirg.sm+.uipn{display:inline-block;min-width:3.2em;text-align:right}
+
+/* Rich UI P6b (1.65000.0): gallery, avatar, file chip, audio + waveform, video */
+.uigal{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x proximity;padding-bottom:4px;-webkit-overflow-scrolling:touch}
+.uigal figure{margin:0;flex:none;scroll-snap-align:start}.uigal img{display:block;border-radius:12px;border:1px solid var(--border);width:auto;max-width:78vw;object-fit:cover}
+.uigal figcaption{font-size:12px;color:var(--muted);margin-top:4px;max-width:78vw}
+.uiavr{display:flex;align-items:center;gap:12px}.uiav{display:inline-flex;align-items:center;justify-content:center;border-radius:50%;flex:none;overflow:hidden;font-weight:600;border:1px solid var(--border)}
+.uiav.sm{width:32px;height:32px;font-size:13px}.uiav.md{width:48px;height:48px;font-size:18px}.uiav.lg{width:72px;height:72px;font-size:26px}.uiav img{width:100%;height:100%;object-fit:cover;display:block}
+.uiav.c0{background:color-mix(in srgb,var(--ch0) 22%,transparent);color:var(--ch0)}.uiav.c1{background:color-mix(in srgb,var(--ch1) 22%,transparent);color:var(--ch1)}.uiav.c2{background:color-mix(in srgb,var(--ch2) 22%,transparent);color:var(--ch2)}.uiav.c3{background:color-mix(in srgb,var(--ch3) 22%,transparent);color:var(--ch3)}.uiav.c4{background:color-mix(in srgb,var(--ch4) 22%,transparent);color:var(--ch4)}.uiav.c5{background:color-mix(in srgb,var(--ch5) 22%,transparent);color:var(--ch5)}
+.uiavt{display:flex;flex-direction:column;min-width:0}.uiavt small{color:var(--muted)}
+.uifile{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--border);border-radius:14px;background:var(--surface)}
+.uifi{--c:var(--bd-grey);flex:none;min-width:44px;height:44px;padding:0 6px;display:inline-flex;align-items:center;justify-content:center;border-radius:10px;font-size:12px;font-weight:700;color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);border:1px solid color-mix(in srgb,var(--c) 40%,transparent)}
+.uifi.pdf{--c:var(--bd-red)}.uifi.img,.uifi.doc{--c:var(--bd-blue)}.uifi.aud{--c:var(--bd-purple)}.uifi.vid{--c:var(--bd-orange)}.uifi.cod{--c:var(--bd-teal)}.uifi.zip{--c:var(--bd-yellow)}
+.uifm{display:flex;flex-direction:column;min-width:0}.uifm b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.uifm small{color:var(--muted)}
+.uiau{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--border);border-radius:14px;background:var(--surface)}
+.uiapl{flex:none;width:44px;height:44px;border-radius:50%;border:1px solid var(--accent);background:var(--accent);color:var(--on-accent);display:inline-flex;align-items:center;justify-content:center;padding:0;cursor:pointer}
+.uiapl svg{width:22px;height:22px;fill:currentColor}.uiapl:disabled{opacity:.4}.uiau .ipa{display:none}.uiau[data-st=play] .ipa{display:block}.uiau[data-st=play] .ipl{display:none}.uiau[data-st=load] .uiapl{opacity:.6}
+.uiam{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.uiam b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.uiam small{color:var(--muted);font-size:13px}
+.uiasb{padding:14px 0;cursor:pointer;touch-action:manipulation}.uiasb .trk{display:block;height:10px;border-radius:99px;background:var(--code);border:1px solid var(--border);overflow:hidden}.uiasb i{display:block;height:100%;background:var(--accent)}
+.uiwv{display:flex;align-items:center;gap:2px;height:48px;cursor:pointer;touch-action:manipulation}.uiwv i{flex:1;min-width:2px;border-radius:2px;background:var(--border)}.uiwv i.on{background:var(--accent)}
+.uivid{border-radius:14px;overflow:hidden;border:1px solid var(--border);background:var(--surface)}.uivid video{display:block;width:100%;background:#000}.uivt{display:block;padding:8px 12px 0}
+.uivid.ph{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:12px}.uivid.ph .uivt{padding:0}.uivid.ph small{color:var(--muted);font-size:13px}

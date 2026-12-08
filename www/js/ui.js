@@ -3,6 +3,7 @@
 // Two ways in: the ui_render tool, or a ```ui fenced JSON block in the reply (works for chat-only models too). A tap sends a normal user message (a new AI turn).
 // Safety: the JSON is never executed. uiValidate() builds a clean copy with only known types and props (unknown type = skipped), every text goes through esc(),
 // the DOM carries only indexes (data-b / data-i), the action is looked up again from the stored widget when tapped. No script, no network, no raw HTML.
+// P6b (1.65000.0): media kinds gallery, avatar, file, audio (+ waveform bars), video from workspace files (max 6 MB = native readB64 limit), canvas aliases chart/diagram.
 // P6a (1.64000.0): chart kinds area/donut/scatter/radar/heatmap/funnel/gauge/candle (pure SVG, tap a point to read its value) + real ring (progress style:ring, stat type ring).
 // P4 (1.41000.0): diagram (nodes JSON or a small mermaid flowchart subset, own layered layout, pan/zoom), badge, stat, inline html, rev-2 names (button/media/canvas) as aliases.
 // P3 (1.40000.0): html block = a game file from /sdcard/Chaman/ui/ that runs in a sandboxed iframe in a panel above the chat (no network, no app data, one-way bridge chaman.send).
@@ -98,6 +99,46 @@ function uiMkChart(b,cx){
   if(kind==='donut')o.center=uiStr(b.center,24);
   if(kind==='radar')o.max=Math.max(0,uiNum(b.max,0));
   return o;
+}
+// P6b media: every src is a workspace file (never notes/, no urls, no ..); a bad src throws a clear error so the AI can fix it.
+const UI_MEDEXT={audio:/\.(mp3|m4a|aac|wav|ogg|oga|opus|flac|weba)$/i,video:/\.(mp4|m4v|webm|3gp|mov|mkv)$/i};
+function uiMediaPath(src,re){
+  if(typeof fpath!=='function'||!src||/\.\.|\0/.test(src)||/^[a-z][a-z0-9+.-]*:/i.test(src))return'';
+  const p=fpath(src);
+  if(!p||p===WS_ROOT||p.length<=WS_ROOT.length+1||(typeof fNotes==='function'&&fNotes(p))||(re&&!re.test(p)))return'';
+  return p;
+}
+function uiMkMedia(b,kind,cx){
+  if(!['gallery','avatar','file','audio','video','waveform'].includes(kind))throw new Error('media kind '+uiStr(kind,30,'media kind')+' nahi chalta: image, gallery, avatar, file, audio, waveform, video');
+  uiCount(cx);
+  const gsrc=v=>{let x=uiStr(v,300,'media src').trim();if(x&&!/^gen:[A-Za-z0-9_-]{1,40}$/.test(x))x=uiImgPath(x);return x};
+  if(kind==='gallery'){
+    const its=[];
+    for(const it of(Array.isArray(b.items)?b.items.slice(0,12):[])){
+      const o2=typeof it==='string'?{src:it}:it;if(!o2||typeof o2!=='object')continue;
+      const src=gsrc(o2.src);if(!src)continue;
+      uiCount(cx);its.push({src,alt:uiStr(o2.alt,200),caption:uiStr(o2.caption,120)});
+    }
+    if(!its.length)throw new Error('gallery: items:[{src,caption}] chahiye (src = /sdcard/Chaman ke andar ki picture, notes/ nahi, ya gen:<id>)');
+    return{type:'gallery',items:its,height:Math.max(80,Math.min(400,Math.round(uiNum(b.height,150))))};
+  }
+  if(kind==='avatar'){
+    const name=uiStr(b.name!=null?b.name:b.label,80,'avatar name').trim(),src=gsrc(b.src);
+    if(!name&&!src)throw new Error('avatar: name (initials ke liye) ya src (picture) chahiye');
+    return{type:'avatar',name,sub:uiStr(b.sub!=null?b.sub:b.desc,120),src,size:['sm','md','lg'].includes(b.size)?b.size:'md'};
+  }
+  if(kind==='file'){
+    const src=uiMediaPath(uiStr(b.src,300,'file src').trim(),null);
+    if(!src)throw new Error('file: src = /sdcard/Chaman ke andar ki file chahiye (notes/ nahi)');
+    return{type:'file',src,name:uiStr(b.name,120),desc:uiStr(b.desc,160)};
+  }
+  const isV=kind==='video',src=uiMediaPath(uiStr(b.src,300,kind+' src').trim(),isV?UI_MEDEXT.video:UI_MEDEXT.audio);
+  if(!src)throw new Error(kind+': src = /sdcard/Chaman ke andar ki '+(isV?'.mp4 .webm .m4v .3gp .mov .mkv':'.mp3 .m4a .aac .wav .ogg .opus .flac')+' file chahiye');
+  const title=uiStr(b.title,120);
+  if(isV)return{type:'video',src,title,height:Math.max(120,Math.min(420,Math.round(uiNum(b.height,220))))};
+  let pk=[];
+  if(Array.isArray(b.peaks)){pk=b.peaks.slice(0,64).map(x=>Math.max(0,uiNum(x,0)));const mx=Math.max.apply(null,pk.concat(0));pk=mx>0?pk.map(x=>+(x/mx).toFixed(3)):[]}
+  return{type:'audio',src,title,wave:kind==='waveform'||b.wave===true||pk.length>0,peaks:pk};
 }
 function uiMkBoard(b,cx){
   uiCount(cx);const rows=(Array.isArray(b.rows)?b.rows.slice(0,30):[]).map(r=>uiStr(r,80,'board row'));
@@ -257,13 +298,22 @@ function uiBlock(b,depth,cx){
     case'code':uiCount(cx);o={type:T,lang:uiStr(b.lang,20).replace(/[^\w+#.-]/g,''),code:uiStr(b.code,UI_MAX.str,'code')};break;
     case'chart':{uiCount(cx);o=uiMkChart(b,cx);if(!o)return null;break}
     case'board':o=uiMkBoard(b,cx);if(!o)return null;break;
-    case'image':case'media':
-      if(T==='media'&&b.kind&&b.kind!=='image'){cx.skip++;return null} // gallery/video/audio/... come later
-      o=uiMkImage(b,cx);if(!o)return null;break;
+    case'image':case'media':{
+      const mk=T==='media'?String(b.kind||'image').toLowerCase():'image';
+      if(mk==='image'){o=uiMkImage(b,cx);if(!o)return null;break}
+      o=uiMkMedia(b,mk,cx);break;
+    }
+    case'gallery':case'avatar':case'file':case'audio':case'video':case'waveform':o=uiMkMedia(b,T,cx);break;
     case'html':o=uiMkHtml(b,cx);if(!o)return null;break;
-    case'canvas':
-      if(b.kind==='board')o=uiMkBoard(b,cx);else if(!b.kind||b.kind==='game')o=uiMkHtml(b,cx);else{cx.skip++;return null}
+    case'canvas':{
+      const ck=String(b.kind||'game').toLowerCase();
+      if(ck==='board')o=uiMkBoard(b,cx);
+      else if(ck==='game'||ck==='html')o=uiMkHtml(b,cx);
+      else if(ck==='chart'){uiCount(cx);o=uiMkChart(Object.assign({},b,{kind:b.chart||b.chartKind||'bar'}),cx)}
+      else if(ck==='diagram')return uiBlock(Object.assign({},b,{type:'diagram'}),depth,cx);
+      else throw new Error('canvas kind '+uiStr(ck,30,'canvas kind')+' nahi chalta (chalte hain: game, board, chart, diagram). terminal, map, 3D jaise ke liye html file banao (type html).');
       if(!o)return null;break;
+    }
     case'badge':{
       uiCount(cx);const items=[],raw=Array.isArray(b.items)?b.items:(b.label!=null?[b]:[]);
       for(const it of raw.slice(0,24)){
@@ -490,6 +540,11 @@ function uiB(b,key,live){
     case'stat':return uiStatH(b);
     case'badge':return'<div class="uibgs">'+b.items.map((it,i)=>it.action&&it.action.type!=='none'?'<button type="button" class="uibg tap '+it.color+'" data-ua="bdg" data-b="'+id+'" data-i="'+i+'"'+(live||it.action.type==='copy'?'':' disabled')+'>'+esc(it.label)+'</button>':'<span class="uibg '+it.color+'">'+esc(it.label)+'</span>').join('')+'</div>';
     case'chart':return uiChartH(b);
+    case'gallery':return uiGalleryH(b);
+    case'avatar':return uiAvatarH(b);
+    case'file':return uiFileH(b);
+    case'audio':return uiAudioH(b,id);
+    case'video':return uiVideoH(b,id);
     case'board':return'<div class="uibd '+b.size+'"><div class="tw"><pre class="uibp">'+b.rows.map(esc).join('\n')+'</pre></div>'+(b.legend?'<div class="uibl">'+esc(b.legend)+'</div>':'')+'</div>';
     case'image':{
       const u=uiImgUrl(b.src);
@@ -583,6 +638,157 @@ function uiChartH(b){
     if(ns>1)lg='<div class="ulg">'+b.series.map((s,j)=>'<span><i class="c'+(j%6)+'"></i>'+esc(s.name||'Series '+(j+1))+'</span>').join('')+'</div>';
   }
   return'<div class="ucw">'+head+body+lg+(dn||area?UI_TIP:'')+'</div>';
+}
+// ---- P6b: gallery, avatar, file, audio (+ waveform), video. Files come through the native Files plugin (readB64, max 6 MB), play from blob URLs ----
+const UI_MEDMAX=6*1024*1024; // FilesPlugin MAX_B64: bigger files cannot be read, so they are refused up front
+const UI_MIME={mp3:'audio/mpeg',m4a:'audio/mp4',aac:'audio/aac',wav:'audio/wav',ogg:'audio/ogg',oga:'audio/ogg',opus:'audio/ogg',flac:'audio/flac',weba:'audio/webm',mp4:'video/mp4',m4v:'video/mp4',webm:'video/webm','3gp':'video/3gpp',mov:'video/quicktime',mkv:'video/x-matroska'};
+const uiExt=p=>(String(p).match(/\.([A-Za-z0-9]{1,6})$/)||[])[1]||'';
+const uiBase=p=>String(p).split('/').pop();
+const uiSize=n=>{n=+n||0;return n>=1048576?(n/1048576).toFixed(1)+' MB':n>=1024?Math.round(n/1024)+' KB':n+' B'};
+const uiT=s=>{s=Math.max(0,Math.floor(+s||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+const UI_PLAYSVG='<svg viewBox="0 0 24 24" aria-hidden="true"><path class="ipl" d="M8 5v14l11-7z"></path><path class="ipa" d="M7 5h4v14H7zM13 5h4v14h-4z"></path></svg>';
+const UI_MS=new Map(); // src -> {exists,size} | {t} (failed, retried after 10 s) | {wait}
+function uiStatOf(src){
+  const c=UI_MS.get(src);if(c&&c.exists!==undefined)return c;
+  if(c&&(c.wait||Date.now()-c.t<10000))return null;
+  UI_MS.set(src,{wait:true,t:Date.now()});
+  NF('stat',{path:src}).then(r=>UI_MS.set(src,{exists:!!(r&&r.exists&&!r.dir),size:+(r&&r.size)||0})).catch(()=>UI_MS.set(src,{t:Date.now()})).then(()=>uiImgRedraw(src));
+  return null;
+}
+const UI_MB=new Map(); // src -> {url,bytes,auto?} | {p}  (blob URLs, at most 3 kept)
+function uiMbTrim(){
+  while(UI_MB.size>3){const k=UI_MB.keys().next().value,e=UI_MB.get(k);UI_MB.delete(k);if(e&&e.url&&e.url!==UI_AU.url){try{URL.revokeObjectURL(e.url)}catch(x){}}}
+}
+function uiMedLoad(src){
+  const c=UI_MB.get(src);
+  if(c&&c.url)return Promise.resolve({url:c.url,bytes:c.bytes});
+  if(c&&c.p)return c.p;
+  const p=NF('readB64',{path:src}).then(r=>{
+    if(!r||!r.b64)throw new Error('khaali');
+    const bin=atob(r.b64),u8=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i);
+    const url=URL.createObjectURL(new Blob([u8],{type:UI_MIME[uiExt(src).toLowerCase()]||'application/octet-stream'}));
+    UI_MB.set(src,{url,bytes:u8.length});uiMbTrim();return{url,bytes:u8.length,buf:u8.buffer};
+  });
+  p.catch(()=>{const e=UI_MB.get(src);if(e&&e.p===p)UI_MB.delete(src)});
+  UI_MB.set(src,{p});return p;
+}
+const uiMedErr=e=>/TOO_BIG|bahut badi/i.test(String(e&&(e.code||e.message)))?'File bahut badi (max 6 MB)':/NOT_FOUND|nahi mili/i.test(String(e&&(e.code||e.message)))?'File nahi mili':'File nahi padh payi';
+const uiBad=(st)=>st&&!st.exists?'File nahi mili':st&&st.size>UI_MEDMAX?'File bahut badi ('+uiSize(st.size)+', max 6 MB)':'';
+// gallery: swipe row
+function uiGalleryH(b){
+  return'<div class="uigal" role="list">'+b.items.map(it=>{
+    const u=uiImgUrl(it.src),h=b.height;
+    const im=u==='err'?'<div class="uierr" style="height:'+h+'px">Image nahi mili</div>':!u?'<div class="uiimg ph" data-isrc="'+ea(it.src)+'" style="height:'+h+'px;width:'+Math.round(h*1.2)+'px"><span>Load ho rahi hai</span></div>':'<img src="'+ea(u)+'" alt="'+ea(it.alt)+'" style="height:'+h+'px">';
+    return'<figure role="listitem">'+im+(it.caption?'<figcaption>'+esc(it.caption)+'</figcaption>':'')+'</figure>';
+  }).join('')+'</div>';
+}
+// avatar: picture, or initials on a colour from the name
+const uiIni=n=>{const w=String(n).trim().split(/\s+/).filter(Boolean);return w.length?Array.from(w[0])[0].toUpperCase()+(w.length>1?Array.from(w[1])[0].toUpperCase():''):'?'};
+function uiAvatarH(b){
+  const u=b.src?uiImgUrl(b.src):'',ok=u&&u!=='err',ci='c'+(parseInt(uiHash(b.name||b.src).slice(0,4),16)%6||0);
+  return'<div class="uiavr"'+(b.src?' data-isrc="'+ea(b.src)+'"':'')+'><span class="uiav '+b.size+' '+(ok?'im':ci)+'">'+(ok?'<img src="'+ea(u)+'" alt="'+ea(b.name)+'">':'<span>'+esc(uiIni(b.name||'?'))+'</span>')+'</span>'
+    +(b.name||b.sub?'<div class="uiavt">'+(b.name?'<b>'+esc(b.name)+'</b>':'')+(b.sub?'<small>'+esc(b.sub)+'</small>':'')+'</div>':'')+'</div>';
+}
+// file chip: type box + name + size (size comes from a native stat)
+const UI_FCAT=[[/^pdf$/,'pdf'],[/^(png|jpe?g|webp|gif|svg|bmp|heic)$/,'img'],[/^(mp3|m4a|aac|wav|ogg|oga|opus|flac|weba|amr)$/,'aud'],[/^(mp4|m4v|webm|3gp|mov|mkv|avi)$/,'vid'],[/^(zip|rar|7z|tar|gz|apk)$/,'zip'],[/^(js|ts|py|java|kt|html|css|json|xml|sh|c|cpp|md|txt|csv|sql)$/,'cod'],[/^(docx?|xlsx?|pptx?|odt|ods)$/,'doc']];
+function uiFileH(b){
+  const ex=uiExt(b.src).toLowerCase(),cat=(UI_FCAT.find(x=>x[0].test(ex))||[0,'oth'])[1],st=uiStatOf(b.src),sz=st?(!st.exists?'file nahi mili':uiSize(st.size)):'';
+  return'<div class="uifile" data-msrc="'+ea(b.src)+'"><span class="uifi '+cat+'">'+esc(ex.slice(0,4).toUpperCase()||'FILE')+'</span><div class="uifm"><b>'+esc(b.name||uiBase(b.src))+'</b><small>'+esc([sz,b.desc].filter(Boolean).join(' \u00b7 '))+'</small></div></div>';
+}
+// audio: ONE global player (an Audio object outside the DOM), so playback survives chat re-renders; the widget only shows its state
+const UI_AU={el:null,src:'',st:'idle',url:'',peaks:{},want:{},seek:-1,err:''},UI_NB=48,UI_VL={};
+function uiAuEl(){
+  if(UI_AU.el||typeof Audio!=='function')return UI_AU.el;
+  const a=new Audio();a.preload='auto';
+  ['timeupdate','loadedmetadata','durationchange','play','pause','ended','error'].forEach(ev=>a.addEventListener(ev,()=>uiAuEv(ev)));
+  UI_AU.el=a;return a;
+}
+function uiAuEv(ev){
+  const a=UI_AU.el;if(!a)return;
+  if(ev==='loadedmetadata'&&UI_AU.seek>=0&&isFinite(a.duration)){a.currentTime=UI_AU.seek*a.duration;UI_AU.seek=-1}
+  if(ev==='play')UI_AU.st='play';
+  else if(ev==='pause'&&UI_AU.st!=='load')UI_AU.st=a.ended?'idle':'pause';
+  else if(ev==='ended'){UI_AU.st='idle';try{a.currentTime=0}catch(e){}}
+  else if(ev==='error'&&UI_AU.url){UI_AU.st='err';UI_AU.err='Ye audio is phone me chal nahi raha'}
+  uiAuSync();
+}
+function uiAuLine(src){
+  const me=UI_AU.src===src,a=UI_AU.el,st=me?UI_AU.st:'idle',dur=me&&a&&isFinite(a.duration)?a.duration:0,pos=me&&a?a.currentTime||0:0,s0=UI_MS.get(src);
+  if(st==='load')return'Load ho raha hai...';
+  if(st==='err')return UI_AU.err||'Ye audio chal nahi raha';
+  const bad=uiBad(s0&&s0.exists!==undefined?s0:null);if(bad)return bad;
+  if(dur)return uiT(pos)+' / '+uiT(dur);
+  return s0&&s0.exists?uiSize(s0.size):'';
+}
+function uiAuSync(){
+  if(typeof document.querySelectorAll!=='function')return;
+  const a=UI_AU.el,dur=a&&isFinite(a.duration)?a.duration:0,pos=a?a.currentTime||0:0;
+  document.querySelectorAll('.uiau').forEach(e=>{
+    const src=e.dataset.msrc,me=src===UI_AU.src,pc=me&&dur?Math.min(100,pos/dur*100):0;
+    e.dataset.st=me?UI_AU.st:'idle';
+    const t=e.querySelector('.aut');if(t)t.textContent=uiAuLine(src);
+    const f=e.querySelector('.uiasb i');if(f)f.style.width=pc.toFixed(1)+'%';
+    const bars=e.querySelectorAll('.uiwv i');for(let i=0;i<bars.length;i++){if(i/bars.length*100<pc)bars[i].classList.add('on');else bars[i].classList.remove('on')}
+    const sl=e.querySelector('[role=slider]');if(sl)sl.setAttribute('aria-valuenow',String(Math.round(pc)));
+  });
+}
+function uiAuPeaks(src,buf,bytes){ // real bars only for small files (decoding makes big raw PCM); otherwise the bars stay even
+  if(!UI_AU.want[src]||UI_AU.peaks[src]||bytes>2097152)return;
+  const AC=typeof window!=='undefined'&&(window.AudioContext||window.webkitAudioContext);if(!AC)return;
+  let cx;try{cx=new AC()}catch(e){return}
+  const done=()=>{try{cx.close()}catch(e){}};
+  Promise.resolve().then(()=>cx.decodeAudioData(buf.slice(0))).then(ab=>{
+    const ch=ab.getChannelData(0),n=ch.length,pk=[];let mx=0;
+    for(let i=0;i<UI_NB;i++){const s0=Math.floor(i*n/UI_NB),e0=Math.floor((i+1)*n/UI_NB),st=Math.max(1,Math.floor((e0-s0)/500));let m=0;for(let j=s0;j<e0;j+=st){const v=Math.abs(ch[j]);if(v>m)m=v}pk.push(m);if(m>mx)mx=m}
+    if(mx>0)UI_AU.peaks[src]=pk.map(x=>+(x/mx).toFixed(3));
+    done();uiImgRedraw(src);
+  }).catch(done);
+}
+async function uiAuPlay(src,frac){ // frac (0..1) = tap on the seek bar: seek, and start if it was not playing
+  const a=uiAuEl();if(!a)return;
+  const s0=UI_MS.get(src);if(uiBad(s0&&s0.exists!==undefined?s0:null))return;
+  if(UI_AU.src===src&&UI_AU.st==='load')return;
+  if(UI_AU.src===src&&UI_AU.url&&UI_AU.st!=='err'){
+    if(frac!=null&&isFinite(a.duration))a.currentTime=frac*a.duration;
+    if(frac==null&&UI_AU.st==='play'){a.pause();return}
+    if(UI_AU.st!=='play'){try{await a.play()}catch(e){UI_AU.st='pause';uiAuSync()}}
+    return;
+  }
+  try{a.pause()}catch(e){}
+  UI_AU.src=src;UI_AU.st='load';UI_AU.err='';UI_AU.url='';UI_AU.seek=frac==null?-1:frac;uiAuSync();
+  try{
+    const m=await uiMedLoad(src);
+    if(UI_AU.src!==src)return; // another one was started while this loaded
+    UI_AU.url=m.url;a.src=m.url;UI_AU.st='pause';
+    if(m.buf)uiAuPeaks(src,m.buf,m.bytes);
+    uiAuSync();
+    try{await a.play()}catch(e){UI_AU.st='pause';uiAuSync()} // blocked by the phone: loaded and ready, one more tap plays
+  }catch(e){if(UI_AU.src===src){UI_AU.st='err';UI_AU.err=uiMedErr(e);uiAuSync()}}
+}
+function uiAudioH(b,id){
+  const st=uiStatOf(b.src),bad=uiBad(st),me=UI_AU.src===b.src,a=UI_AU.el,dur=me&&a&&isFinite(a.duration)?a.duration:0,pos=me&&a?a.currentTime||0:0,pc=dur?Math.min(100,pos/dur*100):0;
+  let bar;
+  if(b.wave){
+    const pk=b.peaks.length?b.peaks:UI_AU.peaks[b.src]||null,n=pk?pk.length:UI_NB;
+    if(!pk)UI_AU.want[b.src]=true;
+    bar='<div class="uiwv" data-ua="aseek" data-b="'+id+'" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.round(pc)+'">'
+      +Array.from({length:n},(_,i)=>'<i'+(i/n*100<pc?' class="on"':'')+' style="height:'+Math.round(12+(pk?pk[i]:.35)*88)+'%"></i>').join('')+'</div>';
+  }else bar='<div class="uiasb" data-ua="aseek" data-b="'+id+'" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.round(pc)+'"><span class="trk"><i style="width:'+pc.toFixed(1)+'%"></i></span></div>';
+  return'<div class="uiau" data-msrc="'+ea(b.src)+'" data-st="'+(me?UI_AU.st:'idle')+'"><button type="button" class="uiapl" data-ua="aplay" data-b="'+id+'" aria-label="Play ya pause"'+(bad?' disabled':'')+'>'+UI_PLAYSVG+'</button>'
+    +'<div class="uiam">'+(b.title?'<b>'+esc(b.title)+'</b>':'')+bar+'<small class="aut">'+esc(uiAuLine(b.src))+'</small></div></div>';
+}
+// video: tap loads the file into a blob URL, then the browser's own controls play it (a chat re-render starts it again from 0)
+function uiVideoH(b,id){
+  const st=uiStatOf(b.src),bad=uiBad(st),c=UI_MB.get(b.src),ttl=b.title?'<b class="uivt">'+esc(b.title)+'</b>':'';
+  if(c&&c.url){const au=c.auto?' autoplay':'';c.auto=false;return'<div class="uivid" data-msrc="'+ea(b.src)+'">'+ttl+'<video controls playsinline preload="metadata"'+au+' src="'+ea(c.url)+'" style="max-height:'+b.height+'px"></video></div>'}
+  const vl=UI_VL[b.src],msg=bad||(vl==='load'?'Load ho raha hai...':vl||('Video chalao'+(st&&st.exists?' ('+uiSize(st.size)+')':'')));
+  return'<div class="uivid ph" data-msrc="'+ea(b.src)+'" style="min-height:'+Math.min(b.height,200)+'px">'+ttl+'<button type="button" class="uiapl" data-ua="vload" data-b="'+id+'" aria-label="Video chalao"'+(bad||vl==='load'?' disabled':'')+'>'+UI_PLAYSVG+'</button><small>'+esc(msg)+'</small></div>';
+}
+async function uiVidLoad(src){
+  if(UI_VL[src]==='load')return;
+  UI_VL[src]='load';uiImgRedraw(src);
+  try{await uiMedLoad(src);const c=UI_MB.get(src);if(c&&c.url)c.auto=true;delete UI_VL[src]}catch(e){UI_VL[src]=uiMedErr(e)}
+  uiImgRedraw(src);
 }
 // ---- P6a: scatter, radar, heatmap, funnel, gauge, candle (pure SVG; every number through toFixed, every text through esc/ea) ----
 const UI_CN=['scatter','radar','heatmap','funnel','gauge','candle'];
@@ -918,7 +1124,7 @@ function uiImgUrl(src){
 function uiImgRedraw(src){
   if(typeof document.querySelectorAll!=='function')return;
   const seen=new Set();
-  document.querySelectorAll('.uiimg[data-isrc]').forEach(e=>{if(e.dataset.isrc===src){const w=e.closest('.uiw');if(w&&!seen.has(w)){seen.add(w);uiRefresh(w)}}});
+  document.querySelectorAll('[data-isrc],[data-msrc]').forEach(e=>{if(e.dataset.isrc===src||e.dataset.msrc===src){const w=e.closest('.uiw');if(w&&!seen.has(w)){seen.add(w);uiRefresh(w)}}});
 }
 // message-level hook used by render(): the widget of a tool message
 function uiH(m,hi){
@@ -1055,6 +1261,9 @@ function uiClick(e){
     if(ua==='sort'&&b.type==='table'){
       const s=uiSt(key,b.bid);s.sort=s.sort&&s.sort.c===i?(s.sort.d>0?{c:i,d:-1}:null):{c:i,d:1};uiRefresh(w);return;
     }
+    if(ua==='aplay'&&b.type==='audio'){uiAuPlay(b.src);return}
+    if(ua==='aseek'&&b.type==='audio'){const r=t.getBoundingClientRect();if(!r.width)return;uiAuPlay(b.src,Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)));return}
+    if(ua==='vload'&&b.type==='video'){uiVidLoad(b.src);return}
     if(ua==='dz'&&b.type==='diagram'){
       const c=t.closest('.udg'),svg=c&&c.querySelector('svg');if(!svg)return;
       const base=uiParseVb(c.dataset.base);uiApplyView(key,b.bid,c,svg,uiDgView(uiParseVb(svg.getAttribute('viewBox')),base,i===1?'in':i===2?'out':'reset'),base);return;
@@ -1116,6 +1325,12 @@ function uiChange(e){
 }
 {const ch=$('#chat');if(ch&&ch.addEventListener){
   ch.addEventListener('click',uiClick);
+  ch.addEventListener('error',e=>{
+    const v=e.target;if(!v||v.tagName!=='VIDEO'||!v.closest)return;
+    const w=v.closest('.uivid'),src=w&&w.dataset.msrc;if(!src)return;
+    const c=UI_MB.get(src);if(c&&c.url){try{URL.revokeObjectURL(c.url)}catch(x){}}
+    UI_MB.delete(src);UI_VL[src]='Ye video is phone me chal nahi raha';uiImgRedraw(src);
+  },true);
   ch.addEventListener('input',uiInput);
   ch.addEventListener('change',uiChange);
   // diagram pan/zoom: drag (mouse always; touch only once zoomed, so the chat still scrolls), pinch with two fingers, ctrl+wheel, and the +/-/Fit buttons
@@ -1249,7 +1464,7 @@ function uiGSend(t){
 if(typeof window!=='undefined'&&typeof window.addEventListener==='function')window.addEventListener('message',uiBridge);
 
 // ---------- ui_render tool ----------
-TOOLS.push(fn('ui_render','Show an interactive widget in the chat: buttons, choice (MCQ / options), form (also a multi-step wizard), table (sortable, selectable, paged, badge column), tabs, collapse, stepper, overlay (bottom sheet), menu, input/select/slider/switch, badge, stat, chart (bar, line, pie, area, donut, scatter, radar, heatmap, funnel, gauge, candle), keyvalue, alert, progress (bar or ring), code, card, text (variants). A tap sends its value back as Najeef\'s next message (a new turn for you). Use it when the answer has the shape of a widget: a list with status/rating or a comparison (table + badge column), options, steps or a roadmap (stepper), numbers (chart, stat), a flow (diagram), a form or a setting; chit-chat and short answers stay plain text. One widget per reply. Widget JSON: {v:1, id, title?, keep?, blocks:[...]}. Call rules_read ui for every block type and the action format, rules_read game for chat games (type html), rules_read diagram for flowcharts (type diagram, nodes+edges or mermaid).',{
+TOOLS.push(fn('ui_render','Show an interactive widget in the chat: buttons, choice (MCQ / options), form (also a multi-step wizard), table (sortable, selectable, paged, badge column), tabs, collapse, stepper, overlay (bottom sheet), menu, input/select/slider/switch, badge, stat, chart (bar, line, pie, area, donut, scatter, radar, heatmap, funnel, gauge, candle), keyvalue, alert, progress (bar or ring), media (image, gallery, avatar, file, audio, waveform, video), code, card, text (variants). A tap sends its value back as Najeef\'s next message (a new turn for you). Use it when the answer has the shape of a widget: a list with status/rating or a comparison (table + badge column), options, steps or a roadmap (stepper), numbers (chart, stat), a flow (diagram), a form or a setting; chit-chat and short answers stay plain text. One widget per reply. Widget JSON: {v:1, id, title?, keep?, blocks:[...]}. Call rules_read ui for every block type and the action format, rules_read game for chat games (type html), rules_read diagram for flowcharts (type diagram, nodes+edges or mermaid).',{
   v:{type:'integer',description:'always 1'},
   id:{type:'string',description:'a-z 0-9 and dash, max 32. The same id again replaces the older widget.'},
   title:{type:'string'},
