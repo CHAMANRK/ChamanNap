@@ -1,6 +1,8 @@
 # Chaman N.A.P - Handoff v70 (8 Dec 2026, 1.65000.0, Rich UI P6b)
 
 Ye file naye session me project continue karne ke liye hai. Isme koi API key ya token nahi hai.
+
+**v71 (10 Dec 2026, 1.65001.1, fix; device test baqi):** Najeef ne bola: key rotation me har key ka chance nahi milta aur status line me pata nahi chalta kaunsi key chal rahi hai. Fix (sirf `providers.js` `callOpenAI`): status line me `Groq key 2/3 se jawab ka wait`, fail par `key 1/3 fail (HTTP 429), key 2/3 try kar raha hu`. Cooldown wali key ab skip nahi hoti, list ke end me try hoti hai. Cooldown sirf 429 (60s) aur 401/403 (10 min) par; 5xx aur timeout par key ko cooldown nahi. Saari keys fail hone par error me har key ka reason aata hai. Mock test me 3 keys (429, 503, ok) sab try hui.
 **v70 (8 Dec 2026, 1.65000.0, Rich UI P6b):** Najeef ne **1.64000.0 (P6a) device pe pass** bataya (git tag v1.64000.0 ki command di). Phir **P6b (media)** bana: `gallery`, `avatar`, `file`, `audio`, `waveform`, `video` + `canvas` alias (chart/diagram). **Device test baqi.** Cap **6 MB** (draft me 25 MB socha tha, par native `readB64` ki hi limit 6 MB hai, usse bada file padha nahi ja sakta). Detail neeche "## 1.65000.0 (Rich UI P6b)". Is ke baad Rich UI P1-P6 poora; agla kaam Najeef batayega.
 
 **v69 (7 Dec 2026, 1.64000.0, Rich UI P6a):** Najeef ne P6 ka concept samjha aur manjoor kiya ("Bana de alag alag"): **P6a pehle, P6b baad me**. 1.63000.2 ko Najeef ne pass bataya. **P6a (charts + ring) 1.64000.0 me bana (8 Dec ko device pe pass).** P6b (media: gallery/avatar/file/audio/waveform/video) **tab tak shuru nahi** jab tak P6a device pe pass na ho. Detail neeche "## 1.64000.0 (Rich UI P6a)".

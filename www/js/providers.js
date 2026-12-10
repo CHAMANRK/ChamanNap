@@ -1,3 +1,4 @@
+// 1.66000.0: callOpenAI tries every key (cooled keys last, not skipped); status line shows key n/N; 5xx/timeout no cooldown.
 // 1.55000.0: DeepSeek / Groq / NVIDIA stream through the native Stream plugin (streamOnce); everything else and any failure to find the plugin = normal fetch.
 const T=(p,ms)=>Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(new Error('timeout')),ms))]);
 const TMO=p=>p.id==='nvidia'||p.think?130000:45000;
@@ -64,13 +65,20 @@ async function streamOnce(p,k,bodyO,sig){
 async function callOpenAI(p,msgs,mdl,tools,tchoice,opt){
   const ks=keysOf(p.id);if(!ks.length)return null;
   const sig=TURN&&TURN.ac?TURN.ac.signal:undefined;
-  const n=ks.length,start=(S.ptr[p.id]||0)%n;let last='';
-  // 1.38000.0: right after ui_render a model may answer with nothing (the widget is the answer): that is not an empty-reply failure
+  const n=ks.length,start=(S.ptr[p.id]||0)%n,lab=p.name.replace(' (optional)','');
+  // 1.66000.0: every key gets its try, in order: the last working key first, then the rest. A key on cooldown is not skipped any more: it goes to the end of the line.
+  const now=Date.now(),order=[];
+  for(let i=0;i<n;i++)order.push((start+i)%n);
+  const tryList=order.filter(i=>(cool[ks[i]]||0)<=now).concat(order.filter(i=>(cool[ks[i]]||0)>now));
+  const fails=[];
+  // 1.66000.0: right after ui_render a model may answer with nothing (the widget is the answer): that is not an empty-reply failure
   const lt=msgs[msgs.length-1],uiWait=!!(lt&&lt.role==='tool'&&String(lt.content||'').indexOf('Widget "')===0);
-  for(let i=0;i<n;i++){
-    const idx=(start+i)%n,k=ks[idx];
-    if(i>0)lnSet(p.name.replace(' (optional)','')+': dusri key try kar raha hu','wait');
-    if((cool[k]||0)>Date.now()){last='keys cooldown me';continue}
+  for(let j=0;j<tryList.length;j++){
+    const idx=tryList[j],k=ks[idx],num=idx+1;
+    const coolNow=(cool[k]||0)>Date.now();
+    const nextTxt=j+1<tryList.length?', key '+(tryList[j+1]+1)+'/'+n+' try kar raha hu':'';
+    const fail=why=>{fails.push(num+'/'+n+' '+why);lnSet(lab+' key '+num+'/'+n+' fail ('+why+')'+nextTxt,'wait')};
+    lnSet(lab+' key '+num+'/'+n+(coolNow?' (pehle fail, ab last try)':'')+' se jawab ka wait','wait');
     try{
       const bodyO=Object.assign({model:mdl||S.models[p.id]||p.model,messages:msgs,max_tokens:p.think?8192:1024},p.think?{thinking:{type:'enabled'}}:{},tools?{tools:tools,tool_choice:tchoice||'auto'}:{});
       let ok=false,st=0,bd='',mm=null,t='';
@@ -83,17 +91,22 @@ async function callOpenAI(p,msgs,mdl,tools,tchoice,opt){
         const r=await T(fetch(p.url,{method:'POST',signal:sig,headers:{'Content-Type':'application/json','Authorization':'Bearer '+k},body:JSON.stringify(bodyO)}),TMO(p));
         ok=r.ok;st=r.status;
         if(!ok){try{bd=(await r.text()).replace(/\s+/g,' ').slice(0,140)}catch(e){}}
-        else{const j=await r.json();mm=j.choices&&j.choices[0]&&j.choices[0].message;t=mm&&mm.content}
+        else{const j2=await r.json();mm=j2.choices&&j2.choices[0]&&j2.choices[0].message;t=mm&&mm.content}
       }
       if(!ok){
         if(tools&&[400,404,422].includes(st)&&/tool|function/i.test(bd))throw Object.assign(new Error('HTTP '+st+' '+bd),{noTools:true});
-        cool[k]=Date.now()+(st===429?60000:(st===401||st===403)?600000:15000);last='HTTP '+st+(bd?' '+bd:'');continue}
-      if(tools?!(t||(mm&&mm.tool_calls&&mm.tool_calls.length)||uiWait):!t){last='empty reply';continue}
+        // only a rate limit / bad key puts the key on cooldown; a server error (5xx) is not the key's fault
+        if(st===429)cool[k]=Date.now()+60000;else if(st===401||st===403)cool[k]=Date.now()+600000;
+        fail('HTTP '+st);continue}
+      if(tools?!(t||(mm&&mm.tool_calls&&mm.tool_calls.length)||uiWait):!t){fail('empty reply');continue}
       if(p.think&&mm&&mm.reasoning_content&&typeof lnThink==='function')lnThink(mm.reasoning_content);
       S.ptr[p.id]=idx;sv('nap_s',S);return tools?mm:t;
-    }catch(e){if(e.noTools)throw e;if(sig&&sig.aborted)throw e;cool[k]=Date.now()+15000;last=e.message}
+    }catch(e){
+      if(e.noTools)throw e;if(sig&&sig.aborted)throw e;
+      fail(/timeout/i.test(String(e&&e.message))?'timeout':'error');
+    }
   }
-  throw new Error(last);
+  throw new Error(fails.join(' | ')||'koi key try nahi hui');
 }
 async function callChaman(msgs){
   const c=S.ch;if(!c.url||!c.key)return null;
